@@ -3,7 +3,7 @@
 
 import {
   DELIVERY_STATES, DEFAULT_LIMITS, buildRequest, createStore, escapeHtml,
-  formatBytes, makeId, renderRichText, summarize, validateAttachment,
+  createCommandRegistry, dispatchRequest, formatBytes, makeId, renderRichText, summarize, validateAttachment,
 } from './core.js';
 import { createDemoAdapter } from './adapters.js';
 
@@ -98,6 +98,7 @@ export const INPUT_ENGINE_CSS = `
 .ie-x svg{width:14px;height:14px}
 .ie-row{display:flex;align-items:flex-end;gap:7px}
 .ie-icon-btn{width:40px;height:40px;flex:0 0 auto;border-radius:999px;border:1px solid var(--ie-line);background:var(--ie-bg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
+.ie-icon-btn[hidden]{display:none}
 .ie-icon-btn:hover{border-color:var(--ie-accent);color:var(--ie-accent);background:var(--ie-accent-soft)}
 .ie-icon-btn svg{width:18px;height:18px}
 .ie-textarea{flex:1 1 auto;min-width:0;min-height:40px;max-height:180px;resize:none;border:1px solid var(--ie-line);border-radius:20px;padding:9px 14px;background:var(--ie-surface);line-height:1.4;outline:none;transition:border-color .15s,box-shadow .15s}
@@ -139,6 +140,7 @@ export const INPUT_ENGINE_CSS = `
 
 const ICONS = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  bolt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-12h-8l1-8Z"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
   history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
   clear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
@@ -155,6 +157,11 @@ function ensureStyle(doc) {
   style.id = STYLE_ID;
   style.textContent = INPUT_ENGINE_CSS;
   doc.head.appendChild(style);
+
+  const stylesheet = doc.createElement('link');
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = new URL('./input-engine.css', import.meta.url).href;
+  doc.head.appendChild(stylesheet);
 }
 
 function normalizeOptions(list) {
@@ -208,6 +215,7 @@ export function mountInputEngine(container, options = {}) {
   };
   const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   let adapter = opts.adapter || createDemoAdapter();
+  let commands = createCommandRegistry(opts.commands);
 
   let storage = null;
   if (opts.storageKey) { try { storage = window.localStorage; } catch { storage = null; } }
@@ -250,9 +258,11 @@ export function mountInputEngine(container, options = {}) {
         <button type="button" class="ie-icon-btn" data-ie="attach" aria-label="Attach files" title="Attach files">${ICONS.plus}</button>
         <label class="ie-sr" for="">Message</label>
         <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
+        <button type="button" class="ie-icon-btn ie-command-toggle" data-ie="commands" aria-label="Slash commands" aria-expanded="false" title="Slash commands" hidden>${ICONS.bolt}</button>
         <button type="submit" class="ie-send" aria-label="Send" title="Send">${ICONS.send}</button>
       </div>
       <div class="ie-toolbar"><span class="ie-tools"></span><span class="ie-hint">Enter to send, Shift+Enter for a new line</span></div>
+      <div class="ie-command-picker" role="group" aria-label="Slash commands" hidden></div>
       <input type="file" hidden multiple>
     </form>
     <div class="ie-history" hidden role="dialog" aria-modal="true" aria-label="Conversation history">
@@ -269,14 +279,18 @@ export function mountInputEngine(container, options = {}) {
     form: $('.ie-composer'), context: $('.ie-context'), contextTitle: $('.ie-context-body b'), contextText: $('.ie-context-body span'),
     chips: $('.ie-chips'), textarea: $('.ie-textarea'), send: $('.ie-send'), tools: $('.ie-tools'), toolbar: $('.ie-toolbar'),
     hint: $('.ie-hint'), file: $('input[type=file]'), history: $('.ie-history'), historyList: $('.ie-history-list'),
+    commandToggle: $('.ie-command-toggle'), commandPicker: $('.ie-command-picker'),
     clear: $('[data-ie=clear]'), deleteHistory: $('[data-ie=delete-history]'),
   };
   const inputId = makeId('ie-input');
   el.textarea.id = inputId;
+  el.commandPicker.id = `${inputId}-commands`;
+  el.commandToggle.setAttribute('aria-controls', el.commandPicker.id);
   root.querySelector('label.ie-sr').setAttribute('for', inputId);
   const defaultHint = el.hint.textContent;
 
   function applyChrome() {
+    el.commandToggle.hidden = !commands.size;
     el.title.textContent = opts.title;
     el.badge.hidden = !opts.badge;
     el.badge.textContent = opts.badge || '';
@@ -322,7 +336,8 @@ export function mountInputEngine(container, options = {}) {
     } else {
       body = `<div class="ie-text">${renderRichText(m.text)}</div>`;
     }
-    const meta = `<div class="ie-meta">${m.edited ? '<span>edited</span>' : ''}<span>${clock(m.createdAt)}</span>${isUser ? tick(m.status) : ''}</div>`;
+    const badge = m.command?.tokens === 0 && !m.streaming ? '<span class="ie-command-badge">0 tokens · Instant</span>' : '';
+    const meta = `<div class="ie-meta">${badge}${m.edited ? '<span>edited</span>' : ''}<span>${clock(m.createdAt)}</span>${isUser ? tick(m.status) : ''}</div>`;
     const error = isUser && m.status === 'failed' ? `<div class="ie-error"><span>${escapeHtml(m.error || 'Not delivered')}</span><button type="button" class="ie-retry" data-ie-retry="${m.id}">Retry</button></div>` : '';
     const busy = store.isBusy();
     const actions = [];
@@ -382,6 +397,40 @@ export function mountInputEngine(container, options = {}) {
   function updateSendState() {
     const hasContent = el.textarea.value.trim().length > 0 || attachments.length > 0;
     el.send.disabled = !hasContent || store.isBusy();
+    el.commandToggle.disabled = store.isBusy();
+  }
+
+  function showCommands(prefix = '') {
+    const matches = [...commands.values()].filter(({ name }) => name.startsWith(prefix));
+    if (store.isBusy() || !matches.length) return closeCommands();
+
+    el.commandPicker.innerHTML = matches.map(({ name, description, requiresArgs }) => `
+      <button type="button" class="ie-command-option" data-ie-command="${escapeHtml(name)}">
+        <code>${escapeHtml(name)}${requiresArgs ? ' &lt;args&gt;' : ''}</code>
+        <span class="ie-command-badge">0 tokens</span>
+        ${description ? `<span class="ie-command-description">${escapeHtml(description)}</span>` : ''}
+      </button>`).join('');
+    el.commandPicker.hidden = false;
+    el.commandToggle.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeCommands() {
+    el.commandPicker.hidden = true;
+    el.commandToggle.setAttribute('aria-expanded', 'false');
+  }
+
+  function selectCommand(name) {
+    const command = commands.get(name);
+    if (!command || store.isBusy()) return;
+    if (command.requiresArgs) {
+      el.textarea.value = `${name} `;
+      closeCommands();
+      autoGrow();
+      updateSendState();
+    } else {
+      submit(name);
+    }
+    el.textarea.focus();
   }
 
   function autoGrow() {
@@ -428,27 +477,38 @@ export function mountInputEngine(container, options = {}) {
 
   async function run(user) {
     const agent = store.addAgentMessage(user.id);
-    const context = await resolveContext(user);
-    const request = buildRequest(store.getThread(), user, settings, context);
     const ctrl = new AbortController();
     controllers.set(user.id, ctrl);
-    const emit = (event) => {
-      if (ctrl.signal.aborted || !event) return;
-      store.applyEvent(user.id, agent.id, event);
-      opts.onEvent?.(event, request);
-    };
+    ctrl.signal.addEventListener('abort', () => {
+      if (store.getMessage(agent.id)?.streaming) {
+        store.applyEvent(user.id, agent.id, { type: 'error', message: 'Stopped before the reply finished.' });
+      }
+    }, { once: true });
     try {
-      await adapter.send(request, emit, ctrl.signal);
-      if (store.getMessage(agent.id)?.streaming) store.applyEvent(user.id, agent.id, { type: 'done' });
+      const context = await resolveContext(user);
+      if (ctrl.signal.aborted) return;
+      const request = buildRequest(store.getThread(), user, settings, context);
+      const emit = (event) => {
+        if (ctrl.signal.aborted || !event) return;
+        store.applyEvent(user.id, agent.id, event);
+        opts.onEvent?.(event, request);
+      };
+      await dispatchRequest(request, emit, ctrl.signal, commands, (req, forward, signal) =>
+        adapter.send(req, forward, signal));
+      if (!ctrl.signal.aborted && store.getMessage(agent.id)?.streaming) {
+        store.applyEvent(user.id, agent.id, { type: 'done' });
+      }
     } catch (err) {
-      store.applyEvent(user.id, agent.id, { type: 'error', message: ctrl.signal.aborted ? 'Stopped before the agent finished.' : (err?.message || 'Something went wrong') });
+      if (!ctrl.signal.aborted) {
+        store.applyEvent(user.id, agent.id, { type: 'error', message: err?.message || 'Something went wrong' });
+      }
     } finally {
-      controllers.delete(user.id);
-      renderAll();
+      if (controllers.get(user.id) === ctrl) controllers.delete(user.id);
     }
   }
 
   function resetComposer() {
+    closeCommands();
     el.textarea.value = '';
     attachments = [];
     replyTarget = null;
@@ -547,6 +607,14 @@ export function mountInputEngine(container, options = {}) {
     if (!t || !root.contains(t)) return;
     const action = t.dataset.ie;
     if (action === 'attach') el.file.click();
+    else if (action === 'commands') {
+      if (el.commandPicker.hidden) {
+        showCommands();
+        el.commandPicker.querySelector('button')?.focus();
+      } else {
+        closeCommands();
+      }
+    } else if (t.dataset.ieCommand) selectCommand(t.dataset.ieCommand);
     else if (action === 'history') openHistory();
     else if (action === 'close-history') closeHistory();
     else if (action === 'stop') stopAll();
@@ -583,8 +651,18 @@ export function mountInputEngine(container, options = {}) {
   });
 
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
-  el.textarea.addEventListener('input', () => { autoGrow(); updateSendState(); });
+  el.textarea.addEventListener('input', () => {
+    autoGrow();
+    updateSendState();
+    if (/^\/[a-z0-9_-]*$/i.test(el.textarea.value)) showCommands(el.textarea.value.toLowerCase());
+    else closeCommands();
+  });
   el.textarea.addEventListener('keydown', (e) => {
+    if (!el.commandPicker.hidden && e.key === 'ArrowDown') {
+      e.preventDefault();
+      el.commandPicker.querySelector('button')?.focus();
+    }
+    if (e.key === 'Escape' && !el.commandPicker.hidden) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === 'Escape' && (editingId || replyTarget)) { editingId = null; replyTarget = null; renderComposerExtras(); }
   });
@@ -595,8 +673,32 @@ export function mountInputEngine(container, options = {}) {
   root.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); root.dataset.dragging = 'true'; } });
   root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.dataset.dragging = 'false'; });
   root.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); root.dataset.dragging = 'false'; addFiles(e.dataTransfer.files); } });
-  const onKey = (e) => { if (e.key === 'Escape' && !el.history.hidden) closeHistory(); };
+  el.commandPicker.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const direction = e.key === 'ArrowDown' ? 1 : -1;
+    const buttons = [...el.commandPicker.querySelectorAll('button')];
+    const index = buttons.indexOf(e.target);
+    e.preventDefault();
+    buttons[(index + direction + buttons.length) % buttons.length]?.focus();
+  });
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    if (!el.commandPicker.hidden) {
+      const restoreFocus = el.commandPicker.contains(doc.activeElement);
+      closeCommands();
+      if (restoreFocus) el.commandToggle.focus();
+    } else if (!el.history.hidden) {
+      closeHistory();
+    }
+  };
+  const dismissCommands = (e) => {
+    if (!el.commandPicker.contains(e.target) && e.target !== el.textarea && !el.commandToggle.contains(e.target)) {
+      closeCommands();
+    }
+  };
   doc.addEventListener('keydown', onKey);
+  doc.addEventListener('pointerdown', dismissCommands);
+  doc.addEventListener('focusin', dismissCommands);
 
   // Swipe right on any message to quote it.
   let swipe = null;
@@ -652,6 +754,7 @@ export function mountInputEngine(container, options = {}) {
       if ('modes' in next) { modes = normalizeOptions(next.modes); settings.mode = next.mode ?? modes[0]?.value ?? null; }
       if ('models' in next) { models = normalizeOptions(next.models); settings.model = next.model ?? models[0]?.value ?? null; }
       if ('efforts' in next) { efforts = normalizeOptions(next.efforts); settings.effort = next.effort ?? efforts[0]?.value ?? null; }
+      if ('commands' in next) { commands = createCommandRegistry(next.commands); closeCommands(); }
       if ('adapter' in next) adapter = next.adapter || createDemoAdapter();
       if ('theme' in next) root.dataset.ieTheme = next.theme;
       applyChrome();
@@ -660,6 +763,8 @@ export function mountInputEngine(container, options = {}) {
     destroy() {
       stopAll();
       doc.removeEventListener('keydown', onKey);
+      doc.removeEventListener('pointerdown', dismissCommands);
+      doc.removeEventListener('focusin', dismissCommands);
       container.innerHTML = '';
     },
   };

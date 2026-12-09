@@ -164,6 +164,19 @@
         activeView: 'workspace',
         selectedAdapter: document.querySelector('[data-adapter].active')?.dataset.adapter || 'http',
       }),
+      commands: [
+        {
+          name: '/status',
+          description: 'Show the active view and adapter',
+          run: (_args, ctx) => `View: ${ctx.activeView} · Adapter: ${ctx.selectedAdapter}`,
+        },
+        {
+          name: '/wordcount',
+          description: 'Count the words in a line of text',
+          requiresArgs: true,
+          run: (args) => `Words: ${args.split(/\s+/).length}`,
+        },
+      ],
       adapter: httpAdapter,
     });
 

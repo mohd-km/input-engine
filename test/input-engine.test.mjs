@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import {
   DELIVERY_STATES,
   buildRequest,
+  createCommandRegistry,
   createStore,
+  dispatchRequest,
   formatBytes,
+  matchCommand,
   memoryStorage,
   renderRichText,
   validateAttachment,
 } from '../src/core.js';
 import { createDemoAdapter, createHttpAdapter } from '../src/adapters.js';
-import { buildPrompt, resolveBackend, runDemoBackend } from '../server/backends.js';
+import { buildPrompt, resolveBackend, runBackend, runDemoBackend } from '../server/backends.js';
 import { createServer } from '../server/index.js';
 
 test('store transitions through sent, processing, and delivered ticks', () => {
@@ -179,6 +182,110 @@ test('HTTP server streams NDJSON events and works with createHttpAdapter', async
     assert.ok(received.some((e) => e.type === 'accepted'));
     assert.ok(received.some((e) => e.type === 'delta'));
     assert.equal(received.at(-1).type, 'done');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+const commands = [
+  {
+    name: '/status',
+    description: 'Show the active view',
+    run: async (args, ctx) => `${ctx.view}: ${args}`,
+  },
+  {
+    name: '/count',
+    description: 'Count words in the argument',
+    requiresArgs: true,
+    run: (args) => String(args.split(/\s+/).length),
+  },
+];
+
+test('command matching uses an exact leading name and preserves the argument text', () => {
+  const registry = createCommandRegistry(commands);
+  const match = matchCommand('  /STATUS\t Show  Draft \n', registry);
+  assert.equal(match.command.name, '/status');
+  assert.equal(match.args, 'Show  Draft');
+  for (const text of ['/status-more', '/status.json', 'Check /status', '//status']) {
+    assert.equal(matchCommand(text, registry), null);
+  }
+  assert.throws(() => createCommandRegistry([...commands, { ...commands[0], name: '/STATUS' }]), /reserved/);
+});
+
+test('local commands return the current context with zero tokens and bypass the adapter', async () => {
+  const registry = createCommandRegistry(commands);
+  const events = [];
+  const fallback = () => assert.fail('Adapter called for a registered command');
+  await dispatchRequest({ text: '/status draft', context: { view: 'Reports' } },
+    (event) => events.push(event), undefined, registry, fallback);
+
+  const [command, done] = events;
+  assert.deepEqual(command, { type: 'command', command: '/status', ms: command.ms, tokens: 0 });
+  assert.ok(Number.isInteger(command.ms) && command.ms >= 0);
+  assert.deepEqual(done, { type: 'done', text: 'Reports: draft' });
+
+  const store = createStore();
+  const user = store.addUserMessage({ text: '/status draft' });
+  const reply = store.addAgentMessage(user.id);
+  for (const event of events) store.applyEvent(user.id, reply.id, event);
+  assert.equal(reply.command.tokens, 0);
+  assert.equal(reply.streaming, false);
+  assert.equal(user.status, 'delivered');
+});
+
+test('help lists the registry, and missing arguments stay on the command path', async () => {
+  const registry = createCommandRegistry(commands);
+  const events = [];
+  const fallback = () => assert.fail('Adapter called for help or missing arguments');
+  await dispatchRequest({ text: '/help' }, (event) => events.push(event), undefined, registry, fallback);
+  assert.equal(events[0].command, '/help');
+  assert.match(events[1].text, /\/status.*Show the active view/);
+  assert.match(events[1].text, /\/count.*<args>/);
+  assert.match(events[1].text, /\/help/);
+  assert.equal(createCommandRegistry().size, 0);
+  await assert.rejects(dispatchRequest({ text: '/count' }, () => {}, undefined, registry, fallback), /needs an argument/);
+});
+
+test('server commands bypass both CLI spawn and API fetch, while unknown commands reach the agent', async () => {
+  const request = { text: '/status draft', context: { view: 'Reports' } };
+  let apiCalls = 0;
+  let cliCalls = 0;
+  const opts = {
+    commands,
+    env: { OPENAI_API_KEY: 'test-key' },
+    spawnImpl: () => { cliCalls++; assert.fail('CLI called for a registered command'); },
+    fetchImpl: async () => {
+      apiCalls++;
+      return Response.json({ choices: [{ message: { content: 'Agent reply' } }] });
+    },
+  };
+  for (const backend of ['codex', 'openai']) {
+    const events = [];
+    await runBackend(request, (event) => events.push(event), undefined, { ...opts, backend });
+    assert.equal(events[0].tokens, 0);
+    assert.equal(events[1].text, 'Reports: draft');
+  }
+  assert.equal(cliCalls, 0);
+  assert.equal(apiCalls, 0);
+
+  const events = [];
+  await runBackend({ text: '/unknown' }, (event) => events.push(event), undefined, { ...opts, backend: 'openai' });
+  assert.equal(apiCalls, 1);
+  assert.ok(events.some((event) => event.text === 'Agent reply'));
+  assert.ok(events.every((event) => event.type !== 'command'));
+});
+
+test('HTTP server registers commands and streams their zero-token event', async () => {
+  const server = createServer({ commands, backend: 'openai', env: {} });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${server.address().port}/api/chat`;
+    const adapter = createHttpAdapter({ endpoint });
+    const events = [];
+    await adapter.send({ text: '/status draft', context: { view: 'Reports' } }, (event) => events.push(event));
+    assert.deepEqual(events.map((event) => event.type), ['command', 'done']);
+    assert.equal(events[0].tokens, 0);
+    assert.equal(events[1].text, 'Reports: draft');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -14,7 +14,7 @@ This repository is the standalone open-source edition adapted from the shared in
 
 ## One shared loop across web apps, Telegram, and Discord
 
-Every web app mounts the exact same `mountInputEngine` composer, while Telegram and Discord bots plug into the exact same request contract and context loop. In Discord, `#orchestrator` acts as the main command room while topic and department channels scope work automatically. Whether you send a message from a web dashboard, reply to a Telegram turn, or post in Discord, the agent receives the same structured payload and feels like messaging one teammate.
+Every web app mounts the exact same `mountInputEngine` composer, while Telegram and Discord bots plug into the exact same request contract and context loop. In Discord, the command room and department channels give each conversation the right scope. Whether you send a message from a web dashboard, reply to a Telegram turn, or post in Discord, the agent receives the same structured payload and feels like messaging one teammate.
 
 ## Per-app context aggregation (`getContext`)
 
@@ -29,10 +29,11 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 | Health Companion | Today's workout log, sleep metrics, recovery status | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) |
 | Personal Finance Tracker | Active month budget, spend totals, selected category | [finance.mohammed-km.in](https://finance.mohammed-km.in) |
 | Telegram Agent | Active chat thread, reply-to message ID, quick command | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) |
-| Discord Agent Desk | `#orchestrator` command room or department channel scope | [discord.mohammed-km.in](https://discord.mohammed-km.in) |
+| Discord Agent Desk | Command room and department channels | [discord.mohammed-km.in](https://discord.mohammed-km.in) |
 
 ## What it ships with
 
+- **Deterministic slash commands**: Run common actions against app state and see a 0-token reply in the conversation.
 - **Delivery ticks and live progress strip:** Clear sent, processing, delivered, and failed states on every user message, plus a live progress bar with a Stop button while the agent works.
 - **Pluggable `getContext()` hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch.
 - **Full-screen History drawer and two-tap Clear:** Browse archived threads, reopen any conversation, or tap Clear twice to start fresh without losing past work.
@@ -47,7 +48,7 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 ```mermaid
 flowchart LR
   Web[6 Connected Web Apps\nHub · Desk · Build · People · Health · Finance] --> UI[mountInputEngine\nsrc/input-engine.js]
-  Chat[2 Messaging Channels\nTelegram · Discord #orchestrator] --> Adapter
+  Chat[2 Messaging Channels\nTelegram · Discord] --> Adapter
   UI --> Ctx[getContext Hook\nPer-App Context Aggregation]
   Ctx --> Core[State & Delivery Store\nsrc/core.js]
   Core --> Adapter[Pluggable Adapter\nsrc/adapters.js]
@@ -96,12 +97,41 @@ Import `mountInputEngine` directly as an ES module, attach it to any container e
       activeSection: 'Fleet Cycle Data',
       citedSources: 6,
     }),
+    commands: [{
+      name: '/status',
+      description: 'Show the active report',
+      run: (_args, ctx) => `Open report: ${ctx.activeReport}`,
+    }],
     adapter: createHttpAdapter({ endpoint: '/api/chat' }),
   });
 </script>
 ```
 
 You can also pass your own adapter object implementing `async send(request, emit, signal)` where `request.context` holds the aggregated context object, and emit `{ type: 'accepted' }`, `{ type: 'progress', label, percent }`, `{ type: 'delta', text }`, `{ type: 'done' }`, or `{ type: 'error', message }`.
+
+## Deterministic slash commands
+
+Type `/` at the start of the message or click the lightning button next to Send. The picker runs a command as soon as you select it. Set `requiresArgs: true` to fill in the command and leave the cursor ready for arguments. Registering any commands adds `/help` automatically.
+
+Each entry takes a unique `name`, a short `description`, and `run(args, ctx)`. Names are case-insensitive. The handler receives the remaining text as a trimmed string and the same app context object that `getContext()` provides (or `null`). Return a string or a promise of a string. An unregistered command goes through the normal adapter. If a registered handler fails, the composer shows the error and offers Retry.
+
+The reply shows `0 tokens · Instant`. Use `onEvent(event, request)` to check for `{ type: 'command', command: '/status', ms: 0, tokens: 0 }`. The `ms` field measures the handler's elapsed time in milliseconds. Use local, model-free code in both the handler and the context hook to keep the whole turn at zero model tokens.
+
+The Node bridge can register its own commands for HTTP clients and bots. Its registry runs before CLI or API dispatch and sends the same `command` event over NDJSON, followed by `done` with the reply. The browser picker lists the browser's registry.
+
+```js
+import { createServer } from './server/index.js';
+
+createServer({
+  commands: [{
+    name: '/ping',
+    description: 'Check whether the server is responding',
+    run: () => 'Server is ready.',
+  }],
+}).listen(4310, '127.0.0.1');
+```
+
+With `npm run demo`, try `/status` and `/wordcount local commands` in the browser picker. With HTTP Bridge selected, type `/ping` to try the server registry.
 
 ## Optional cloud VPS node
 
