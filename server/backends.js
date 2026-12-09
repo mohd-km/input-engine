@@ -3,6 +3,7 @@
 // (OpenAI, Anthropic, Gemini), and a local simulated demo mode.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { createCommandRegistry, dispatchRequest } from '../src/core.js';
 
 export const SUPPORTED_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy']);
 
@@ -229,7 +230,13 @@ export async function runApiBackend(provider, request, emit, signal, { env = pro
   throw new Error(`Unsupported API backend: ${provider}`);
 }
 
-export async function runBackend(request, emit, signal, opts = {}) {
+export function runBackend(request, emit, signal, opts = {}) {
+  const commands = opts.commandRegistry ?? createCommandRegistry(opts.commands);
+  return dispatchRequest(request, emit, signal, commands, (req, forward, abortSignal) =>
+    runAgentBackend(req, forward, abortSignal, opts));
+}
+
+async function runAgentBackend(request, emit, signal, opts) {
   const env = opts.env || process.env;
   const backend = opts.backend || request.backend || resolveBackend(env);
   if (backend === 'demo') return runDemoBackend(request, emit, signal);

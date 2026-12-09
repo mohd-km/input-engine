@@ -88,6 +88,52 @@ export function summarize(text, max = 120) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+// Commands are registered by the host, never by a chat request.
+export function createCommandRegistry(commands = []) {
+  const registry = new Map();
+  for (const command of commands || []) {
+    if (typeof command?.name !== 'string' || !/^\/[a-z][a-z0-9_-]*$/i.test(command.name) || typeof command?.run !== 'function') {
+      throw new TypeError('Each command needs a slash name and a run function.');
+    }
+    const name = command.name.toLowerCase();
+    if (name === '/help' || registry.has(name)) throw new TypeError(`Command name already reserved: ${name}`);
+    registry.set(name, { ...command, name });
+  }
+  if (registry.size) {
+    registry.set('/help', {
+      name: '/help',
+      description: 'List available commands',
+      run: () => [...registry.values()].map(({ name, description, requiresArgs }) =>
+        `**${name}**${requiresArgs ? ' <args>' : ''}${description ? ` · ${description}` : ''}`).join('\n'),
+    });
+  }
+  return registry;
+}
+
+export function matchCommand(text, registry) {
+  const source = String(text ?? '').trimStart();
+  const match = /^(\/[a-z][a-z0-9_-]*)(?=\s|$)/i.exec(source);
+  const command = match && registry.get(match[1].toLowerCase());
+  return command ? { command, args: source.slice(match[1].length).trim() } : null;
+}
+
+export async function dispatchRequest(request, emit, signal, registry, fallback) {
+  if (signal?.aborted) return;
+  const match = matchCommand(request.text, registry);
+  if (!match) return fallback(request, emit, signal);
+
+  const { command, args } = match;
+  if (command.requiresArgs && !args) throw new Error(`${command.name} needs an argument.`);
+
+  const start = performance.now();
+  const text = await command.run(args, request.context ?? null);
+  if (signal?.aborted) return;
+  if (typeof text !== 'string') throw new TypeError(`${command.name} must return text.`);
+
+  emit({ type: 'command', command: command.name, ms: Math.round(performance.now() - start), tokens: 0 });
+  emit({ type: 'done', text });
+}
+
 // Builds the request object an adapter receives, including optional aggregated app context.
 export function buildRequest(thread, userMessage, settings = {}, context = null) {
   const history = [];
@@ -188,6 +234,9 @@ export function createStore({ storage = null, storageKey = 'input-engine', now =
         case 'delta':
           if (user.status === 'sent') user.status = 'processing';
           if (agent) agent.text += String(event.text || '');
+          break;
+        case 'command':
+          if (agent) agent.command = { command: event.command, ms: event.ms, tokens: event.tokens };
           break;
         case 'done':
           user.status = 'delivered';

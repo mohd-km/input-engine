@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createCommandRegistry } from '../src/core.js';
 import { detectAvailableClis, resolveBackend, runBackend } from './backends.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +55,8 @@ function readBody(req, limitBytes = 2 * 1024 * 1024) {
   });
 }
 
-export function createServer({ env = process.env, backend = null } = {}) {
+export function createServer({ env = process.env, backend = null, commands = [] } = {}) {
+  const commandRegistry = createCommandRegistry(commands);
   const availableClis = detectAvailableClis();
   const activeBackend = backend || resolveBackend(env, availableClis);
 
@@ -84,16 +86,16 @@ export function createServer({ env = process.env, backend = null } = {}) {
       });
 
       const controller = new AbortController();
-      req.on('close', () => {
+      res.on('close', () => {
         if (!res.writableEnded) controller.abort();
       });
 
       const emit = (event) => {
-        if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
+        if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
       };
 
       try {
-        await runBackend(body, emit, controller.signal, { env, backend: body.backend || activeBackend });
+        await runBackend(body, emit, controller.signal, { env, backend: body?.backend || activeBackend, commandRegistry });
       } catch (err) {
         emit({ type: 'error', message: err?.message || 'Backend error' });
       } finally {
@@ -121,7 +123,13 @@ export function createServer({ env = process.env, backend = null } = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 4310);
-  const server = createServer();
+  const server = createServer({
+    commands: [{
+      name: '/ping',
+      description: 'Check the local HTTP server',
+      run: () => 'The local server is responding.',
+    }],
+  });
   server.listen(port, '127.0.0.1', () => {
     const active = resolveBackend(process.env);
     console.log(`Input Engine demo running at http://127.0.0.1:${port} (backend: ${active})`);
