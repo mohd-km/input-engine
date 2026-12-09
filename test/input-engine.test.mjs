@@ -116,11 +116,12 @@ test('buildRequest includes quote, mode, attachments, and skips failed turns', (
     attachments: [{ name: 'chart.png', type: 'image/png', size: 4200 }],
   });
 
-  const req = buildRequest(store.getThread(), u2);
+  const req = buildRequest(store.getThread(), u2, {}, { surface: 'research-desk', activeReport: 'battery-thermal' });
   assert.equal(req.history.length, 0);
   assert.equal(req.mode, 'Modify');
   assert.equal(req.replyTo.text, 'Previous note');
   assert.equal(req.attachments[0].name, 'chart.png');
+  assert.deepEqual(req.context, { surface: 'research-desk', activeReport: 'battery-thermal' });
 });
 
 test('createDemoAdapter emits lifecycle events and supports simulated failures', async () => {
@@ -145,10 +146,12 @@ test('resolveBackend and buildPrompt handle CLI, API, and demo selection', async
   const prompt = buildPrompt({
     text: 'Update the chart',
     mode: 'Modify',
+    context: { surface: 'build-pipeline', activeProject: 'input-engine', buildStatus: 'green' },
     replyTo: { role: 'agent', text: 'Use green bars' },
     attachments: [{ name: 'data.csv', type: 'text/csv' }],
   });
   assert.match(prompt, /Mode: Modify/);
+  assert.match(prompt, /App context:.*"surface":"build-pipeline"/);
   assert.match(prompt, /Use green bars/);
   assert.match(prompt, /data\.csv/);
 

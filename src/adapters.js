@@ -1,6 +1,7 @@
 // Browser-side adapters. An adapter is any object with:
 //   name: string
 //   send(request, emit, signal): Promise<void>
+// request includes: threadId, messageId, text, attachments, replyTo, mode, model, effort, context, history.
 // emit() takes events: {type:'accepted'} {type:'progress',label,percent} {type:'delta',text}
 // {type:'done',meta} {type:'error',message}. Throwing or rejecting also counts as an error.
 
@@ -14,7 +15,9 @@ function defaultReply(request) {
   const files = request.attachments?.length ? ` I can see ${request.attachments.length} attached file${request.attachments.length > 1 ? 's' : ''}: ${request.attachments.map((a) => a.name).join(', ')}.` : '';
   const quote = request.replyTo ? ` You are replying to: "${String(request.replyTo.text).slice(0, 60)}".` : '';
   const mode = request.mode ? ` Mode: **${request.mode}**.` : '';
-  return `This is the local demo adapter, so nothing left your browser.${mode}${quote}${files}\n\nYou said: ${request.text || '(no text)'}`;
+  const ctxKeys = request.context && typeof request.context === 'object' ? Object.keys(request.context) : [];
+  const ctxNote = ctxKeys.length ? ` Attached app context (${ctxKeys.join(', ')}).` : '';
+  return `This is the local demo adapter, so nothing left your browser.${mode}${ctxNote}${quote}${files}\n\nYou said: ${request.text || '(no text)'}`;
 }
 
 // Simulated agent. Useful for demos, tests and building your UI before wiring a backend.

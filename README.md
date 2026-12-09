@@ -10,11 +10,31 @@ A zero-dependency, drop-in conversational input engine that mounts onto any web 
 
 Most web apps bolt on a bare text box for AI features. You type a prompt, the page freezes or shows a generic spinner, and you have no idea whether your message was received, whether the agent is still thinking, or how to quote, edit, or retry a turn.
 
-This repository is the standalone open-source edition adapted from the shared input engine Mohammed KM uses daily across his personal apps (Memory Hub, Build Pipeline, Research Desk, People Network, Health Companion, and Finance Tracker). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step.
+This repository is the standalone open-source edition adapted from the shared input engine Mohammed KM uses daily across 6 connected web apps ([Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in)) alongside 2 messaging channels ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
+
+## One shared loop across web apps, Telegram, and Discord
+
+Every web app mounts the exact same `mountInputEngine` composer, while Telegram and Discord bots plug into the exact same request contract and context loop. In Discord, `#orchestrator` acts as the main command room while topic and department channels scope work automatically. Whether you send a message from a web dashboard, reply to a Telegram turn, or post in Discord, the agent receives the same structured payload and feels like messaging one teammate.
+
+## Per-app context aggregation (`getContext`)
+
+Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`. Right before a turn dispatches to your local CLI agent or LLM API key, Input Engine calls `getContext()` (sync or async) and attaches the returned object as `request.context`.
+
+| Surface | Example Aggregated Context | Live Showcase |
+|---|---|---|
+| Memory Hub | Live queue count, pending approvals, active task focus | [hub.mohammed-km.in](https://hub.mohammed-km.in) |
+| Research Desk | Active report title, open section, cited sources | [desk.mohammed-km.in](https://desk.mohammed-km.in) |
+| Build Pipeline | Active project repo, branch, latest build status | [builder.mohammed-km.in](https://builder.mohammed-km.in) |
+| People Network | Active person profile, recent thread, open follow-up | [people.mohammed-km.in](https://people.mohammed-km.in) |
+| Health Companion | Today's workout log, sleep metrics, recovery status | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) |
+| Personal Finance Tracker | Active month budget, spend totals, selected category | [finance.mohammed-km.in](https://finance.mohammed-km.in) |
+| Telegram Agent | Active chat thread, reply-to message ID, quick command | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) |
+| Discord Agent Desk | `#orchestrator` command room or department channel scope | [discord.mohammed-km.in](https://discord.mohammed-km.in) |
 
 ## What it ships with
 
 - **Delivery ticks and live progress strip:** Clear sent, processing, delivered, and failed states on every user message, plus a live progress bar with a Stop button while the agent works.
+- **Pluggable `getContext()` hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch.
 - **Full-screen History drawer and two-tap Clear:** Browse archived threads, reopen any conversation, or tap Clear twice to start fresh without losing past work.
 - **Swipe or button quoted replies:** Swipe right on any bubble (or click Reply) to quote a specific turn in your next prompt.
 - **Edit sent message and one-tap Retry:** Revise an earlier prompt to re-run from that point, or retry a failed turn with one click.
@@ -26,9 +46,11 @@ This repository is the standalone open-source edition adapted from the shared in
 
 ```mermaid
 flowchart LR
-  Host[Host Web App Container] --> UI[mountInputEngine\nsrc/input-engine.js]
-  UI --> Core[State & Delivery Store\nsrc/core.js]
-  UI --> Adapter[Pluggable Adapter\nsrc/adapters.js]
+  Web[6 Connected Web Apps\nHub · Desk · Build · People · Health · Finance] --> UI[mountInputEngine\nsrc/input-engine.js]
+  Chat[2 Messaging Channels\nTelegram · Discord #orchestrator] --> Adapter
+  UI --> Ctx[getContext Hook\nPer-App Context Aggregation]
+  Ctx --> Core[State & Delivery Store\nsrc/core.js]
+  Core --> Adapter[Pluggable Adapter\nsrc/adapters.js]
   Adapter -->|Browser Demo| Demo[createDemoAdapter]
   Adapter -->|NDJSON Stream| Server[Node Bridge\nserver/index.js]
   Server --> CLI[Local Coding CLIs\nclaude / codex / gemini / agy]
@@ -56,7 +78,7 @@ npm test
 
 ## Drop-in usage in your web app
 
-Import `mountInputEngine` directly as an ES module and attach it to any container element:
+Import `mountInputEngine` directly as an ES module, attach it to any container element, and pass `getContext()` so every prompt carries live app state:
 
 ```html
 <div id="agent-chat" style="height: 600px;"></div>
@@ -65,19 +87,25 @@ Import `mountInputEngine` directly as an ES module and attach it to any containe
 
   mountInputEngine(document.getElementById('agent-chat'), {
     title: 'Research Desk',
-    modes: ['Ask', 'Modify'],
+    modes: ['Ask', 'Synthesize'],
     models: ['auto', 'claude', 'codex', 'gemini'],
     efforts: ['Fast', 'Balanced', 'Deep'],
+    getContext: () => ({
+      surface: 'research-desk',
+      activeReport: 'LFP vs NMC Thermal Aging',
+      activeSection: 'Fleet Cycle Data',
+      citedSources: 6,
+    }),
     adapter: createHttpAdapter({ endpoint: '/api/chat' }),
   });
 </script>
 ```
 
-You can also pass your own adapter object implementing `async send(request, emit, signal)` and emit `{ type: 'accepted' }`, `{ type: 'progress', label, percent }`, `{ type: 'delta', text }`, `{ type: 'done' }`, or `{ type: 'error', message }`.
+You can also pass your own adapter object implementing `async send(request, emit, signal)` where `request.context` holds the aggregated context object, and emit `{ type: 'accepted' }`, `{ type: 'progress', label, percent }`, `{ type: 'delta', text }`, `{ type: 'done' }`, or `{ type: 'error', message }`.
 
 ## Optional cloud VPS node
 
-Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
+Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone, Telegram bot, Discord bot, or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or an HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
 
 ## Ecosystem
 
@@ -87,11 +115,13 @@ Input Engine is part of a set of standalone open-source tools released alongside
 |---|---|---|
 | Input Engine | [input.mohammed-km.in](https://input.mohammed-km.in) | [mohd-km/input-engine](https://github.com/mohd-km/input-engine) |
 | Memory Hub | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
-| Build Pipeline | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
 | Research Desk | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
+| Build Pipeline | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
 | People Network | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
 | Health Companion | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
-| Finance Tracker | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
+| Personal Finance Tracker | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
+| Telegram Agent | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) | [mohd-km/telegram-agent](https://github.com/mohd-km/telegram-agent) |
+| Discord Agent Desk | [discord.mohammed-km.in](https://discord.mohammed-km.in) | [mohd-km/discord-agent](https://github.com/mohd-km/discord-agent) |
 
 ## License
 
