@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Input Engine - Local Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f6f3;
+      --card: #ffffff;
+      --ink: #111111;
+      --muted: #5a5a57;
+      --line: #e4e4e0;
+      --accent: #0f6b5e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand span {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: #eaf5f2;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill-btn {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .pill-btn.active {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
+    main {
+      flex: 1 1 auto;
+      width: 100%;
+      max-width: 980px;
+      margin: 20px auto;
+      padding: 0 20px 24px;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    aside {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    aside h2 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink);
+    }
+    aside ul { margin: 0; padding-left: 18px; }
+    aside li { margin-bottom: 6px; }
+    #engine-host {
+      height: 620px;
+    }
+    @media (max-width: 820px) {
+      main { grid-template-columns: 1fr; }
+      #engine-host { height: 560px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Input Engine</h1>
+      <span id="backend-pill">Checking backend...</span>
+    </div>
+    <div class="controls">
+      <button class="pill-btn active" data-adapter="http">Server Backend</button>
+      <button class="pill-btn" data-adapter="demo">Browser Demo</button>
+      <button class="pill-btn" id="fail-toggle">Simulate Failure: Off</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <h2>Try These Controls</h2>
+      <ul>
+        <li>Send a message and watch the sent, processing, and delivered ticks.</li>
+        <li>Hover or swipe right on any bubble to quote and reply.</li>
+        <li>Click Edit on a sent message to revise and re-run from that point.</li>
+        <li>Attach a file with the + button, paste, or drag and drop.</li>
+        <li>Toggle Simulate Failure to test one-tap Retry.</li>
+        <li>Open History or tap Clear twice to archive the thread.</li>
+      </ul>
+    </aside>
+    <div id="engine-host"></div>
+  </main>
+
+  <script type="module">
+    import { mountInputEngine, createDemoAdapter, createHttpAdapter } from '../src/input-engine.js';
+
+    const host = document.getElementById('engine-host');
+    const backendPill = document.getElementById('backend-pill');
+    const failToggle = document.getElementById('fail-toggle');
+    let shouldFail = false;
+
+    const httpAdapter = createHttpAdapter({ endpoint: '/api/chat' });
+    const demoAdapter = createDemoAdapter({
+      shouldFail: () => shouldFail,
+      failMessage: 'Simulated timeout. Tap Retry to send again.',
+    });
+
+    const engine = mountInputEngine(host, {
+      title: 'Workspace Agent',
+      badge: 'Ready',
+      placeholder: 'Ask a question, quote a message, or attach a file...',
+      storageKey: 'input-engine-local-demo',
+      historyScope: 'container',
+      modes: ['Ask', 'Modify'],
+      models: [
+        { value: 'auto', label: 'Auto' },
+        { value: 'claude', label: 'Claude' },
+        { value: 'codex', label: 'Codex' },
+        { value: 'gemini', label: 'Gemini' },
+      ],
+      efforts: ['Fast', 'Balanced', 'Deep'],
+      suggestions: [
+        'Summarize the attached spec into three milestones',
+        'Review this draft and suggest simpler wording',
+        'List the open risks before shipping',
+      ],
+      adapter: httpAdapter,
+    });
+
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((info) => {
+        backendPill.textContent = `Backend: ${info.backend}`;
+      })
+      .catch(() => {
+        backendPill.textContent = 'Browser Demo';
+        engine.setAdapter(demoAdapter);
+      });
+
+    document.querySelectorAll('[data-adapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-adapter]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        engine.setAdapter(btn.dataset.adapter === 'demo' ? demoAdapter : httpAdapter);
+      });
+    });
+
+    failToggle.addEventListener('click', () => {
+      shouldFail = !shouldFail;
+      failToggle.textContent = `Simulate Failure: ${shouldFail ? 'On' : 'Off'}`;
+      failToggle.classList.toggle('active', shouldFail);
+      if (shouldFail) {
+        engine.setAdapter(demoAdapter);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "name": "input-engine",
+  "version": "1.0.0",
+  "description": "Drop-in conversational input engine for connecting web apps to local coding CLI agents or LLM APIs.",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/input-engine.js",
+  "exports": {
+    ".": "./src/input-engine.js",
+    "./core": "./src/core.js",
+    "./adapters": "./src/adapters.js",
+    "./backends": "./server/backends.js"
+  },
+  "scripts": {
+    "demo": "node server/index.js",
+    "start": "node server/index.js",
+    "setup": "node scripts/setup.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "chat-ui",
+    "agent-ui",
+    "composer",
+    "llm",
+    "cli-agent",
+    "vanilla-js",
+    "zero-dependency"
+  ]
+}

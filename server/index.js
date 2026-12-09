@@ -1,0 +1,129 @@
+// Zero-dependency Node server for the Input Engine demo and NDJSON chat endpoint.
+// Run with `npm run demo` or `node server/index.js`.
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { detectAvailableClis, resolveBackend, runBackend } from './backends.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+function loadDotEnv(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  const raw = fs.readFileSync(filePath, 'utf8');
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (key && !(key in process.env)) process.env[key] = val;
+  }
+}
+
+loadDotEnv(path.join(ROOT, '.env'));
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
+
+function readBody(req, limitBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+export function createServer({ env = process.env, backend = null } = {}) {
+  const availableClis = detectAvailableClis();
+  const activeBackend = backend || resolveBackend(env, availableClis);
+
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+    if (req.method === 'GET' && url.pathname === '/api/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, backend: activeBackend, availableClis }));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/chat') {
+      let body;
+      try {
+        body = JSON.parse((await readBody(req)) || '{}');
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: err.message || 'Invalid JSON' }));
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+
+      const controller = new AbortController();
+      req.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+      });
+
+      const emit = (event) => {
+        if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
+      };
+
+      try {
+        await runBackend(body, emit, controller.signal, { env, backend: body.backend || activeBackend });
+      } catch (err) {
+        emit({ type: 'error', message: err?.message || 'Backend error' });
+      } finally {
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
+
+    if (req.method === 'GET') {
+      let rel = url.pathname === '/' ? '/demo/index.html' : url.pathname;
+      const safe = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
+      const full = path.join(ROOT, safe);
+      if ((safe.startsWith('/demo/') || safe.startsWith('/src/') || safe.startsWith('/docs/')) && fs.existsSync(full) && fs.statSync(full).isFile()) {
+        const ext = path.extname(full);
+        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+        fs.createReadStream(full).pipe(res);
+        return;
+      }
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 4310);
+  const server = createServer();
+  server.listen(port, '127.0.0.1', () => {
+    const active = resolveBackend(process.env);
+    console.log(`Input Engine demo running at http://127.0.0.1:${port} (backend: ${active})`);
+  });
+}
