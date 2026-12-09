@@ -43,6 +43,9 @@ export function buildPrompt(request = {}) {
   const lines = [];
   if (request.mode) lines.push(`Mode: ${request.mode}`);
   if (request.effort) lines.push(`Effort: ${request.effort}`);
+  if (request.context && typeof request.context === 'object' && Object.keys(request.context).length) {
+    lines.push(`App context: ${JSON.stringify(request.context)}`);
+  }
   if (request.replyTo?.text) {
     lines.push(`Quoted ${request.replyTo.role || 'message'}: "${String(request.replyTo.text).slice(0, 300)}"`);
   }
@@ -98,8 +101,10 @@ export async function runDemoBackend(request, emit, signal) {
   const quote = request.replyTo?.text
     ? `\n\nReplying to: "${String(request.replyTo.text).slice(0, 80)}"`
     : '';
+  const ctxKeys = request.context && typeof request.context === 'object' ? Object.keys(request.context) : [];
+  const ctxLine = ctxKeys.length ? `\n\nAggregated context keys: ${ctxKeys.join(', ')}.` : '';
 
-  const reply = `${header}Local server demo reply for: ${request.text || '(empty)'}${quote}${files}`;
+  const reply = `${header}Local server demo reply for: ${request.text || '(empty)'}${quote}${files}${ctxLine}`;
   const chunks = reply.split(/(\s+)/);
   for (let i = 0; i < chunks.length; i += 6) {
     emit({ type: 'delta', text: chunks.slice(i, i + 6).join('') });

@@ -159,6 +159,11 @@
         'Review this draft and suggest simpler wording',
         'List the open risks before shipping',
       ],
+      getContext: () => ({
+        surface: 'local-demo',
+        activeView: 'workspace',
+        selectedAdapter: document.querySelector('[data-adapter].active')?.dataset.adapter || 'http',
+      }),
       adapter: httpAdapter,
     });
 

@@ -88,14 +88,15 @@ export function summarize(text, max = 120) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-// Builds the request object an adapter receives.
-export function buildRequest(thread, userMessage, settings = {}) {
+// Builds the request object an adapter receives, including optional aggregated app context.
+export function buildRequest(thread, userMessage, settings = {}, context = null) {
   const history = [];
   for (const m of thread.messages) {
     if (m.id === userMessage.id) break;
     if (m.status === 'failed' || m.error) continue;
     if (m.text) history.push({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text });
   }
+  const normalizedContext = context && typeof context === 'object' ? clone(context) : null;
   return {
     threadId: thread.id,
     messageId: userMessage.id,
@@ -105,6 +106,7 @@ export function buildRequest(thread, userMessage, settings = {}) {
     mode: userMessage.mode ?? settings.mode ?? null,
     model: userMessage.model ?? settings.model ?? null,
     effort: userMessage.effort ?? settings.effort ?? null,
+    context: normalizedContext,
     history,
   };
 }

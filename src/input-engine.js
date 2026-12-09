@@ -201,6 +201,7 @@ export function mountInputEngine(container, options = {}) {
     theme: 'light',
     accept: 'image/*,.pdf,.txt,.md,.csv,.json,.log,.js,.ts,.py,.html,.css',
     limits: {},
+    getContext: null,
     onEvent: null,
     onSend: null,
     ...options,
@@ -413,9 +414,22 @@ export function mountInputEngine(container, options = {}) {
 
   store.subscribe(renderAll);
 
+  async function resolveContext(user) {
+    if (!opts.getContext) return null;
+    try {
+      const value = typeof opts.getContext === 'function'
+        ? await opts.getContext({ thread: store.getThread(), message: user, settings: { ...settings } })
+        : opts.getContext;
+      return value && typeof value === 'object' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function run(user) {
     const agent = store.addAgentMessage(user.id);
-    const request = buildRequest(store.getThread(), user, settings);
+    const context = await resolveContext(user);
+    const request = buildRequest(store.getThread(), user, settings, context);
     const ctrl = new AbortController();
     controllers.set(user.id, ctrl);
     const emit = (event) => {
