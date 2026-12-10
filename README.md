@@ -33,12 +33,13 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 
 ## What it ships with
 
+- **1-on-1 DM identity & presence:** Circular agent avatar with live status indicator in the header, speaker-grouped bubbles with circular agent and user avatars, and automatic date dividers (`Today`, `Yesterday`).
 - **Deterministic slash commands**: Run common actions against app state and see a 0-token reply in the conversation.
-- **Delivery ticks and live progress strip:** Clear sent, processing, delivered, and failed states on every user message, plus a live progress bar with a Stop button while the agent works.
+- **Zero-jank streaming & delivery ticks:** In-place DOM patching during token deltas (no full-list flicker), sticky-bottom scroll with a floating jump-to-latest button, and clear sent, processing, delivered, and failed ticks.
 - **Pluggable `getContext()` hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch.
-- **Full-screen History drawer and two-tap Clear:** Browse archived threads, reopen any conversation, or tap Clear twice to start fresh without losing past work.
-- **Swipe or button quoted replies:** Swipe right on any bubble (or click Reply) to quote a specific turn in your next prompt.
-- **Edit sent message and one-tap Retry:** Revise an earlier prompt to re-run from that point, or retry a failed turn with one click.
+- **Individual message delete with 5-second Undo, in-chat search, History drawer, and two-tap Clear:** Delete single messages or replies with instant Undo, filter loaded messages at 0ms, browse archived threads, or tap Clear twice to start fresh.
+- **Haptic slide-to-reply & clickable quote jump:** Swipe right on any bubble (with subtle mobile haptic feedback) or click Reply to quote it; tap any quote bar to jump back to and highlight the original message.
+- **Edit sent message, one-tap Copy, and Retry:** Revise an earlier prompt to re-run from that point, copy any message or reply in one tap, or retry a failed turn.
 - **File and image attachments:** Attach files through the `+` button, clipboard paste, or drag and drop, with client-side size and count validation.
 - **Optional mode pill and model/effort selector:** Add app-specific toggles such as `Ask | Modify`, model pickers, and effort selectors in one config object.
 - **Pluggable backends:** Works out of the box with local coding CLIs (`claude`, `codex`, `gemini`, `agy`), standard LLM API keys (OpenAI, Anthropic, Gemini), or a browser-only simulated demo adapter.

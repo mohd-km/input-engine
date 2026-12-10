@@ -18,9 +18,43 @@ export const INPUT_ENGINE_CSS = `
 .ie-root *,.ie-root *::before,.ie-root *::after{box-sizing:border-box}
 .ie-root button,.ie-root textarea,.ie-root select{font:inherit;color:inherit}
 .ie-root[data-ie-theme=dark]{--ie-bg:#141417;--ie-surface:#1c1c21;--ie-ink:#f4f4f5;--ie-muted:#a1a1a8;--ie-line:#2e2e36;--ie-line-strong:#45454f;--ie-accent:#3fb5a3;--ie-accent-ink:#06201c;--ie-accent-soft:#183531;--ie-user:#1d3430;--ie-danger:#f0717f;--ie-danger-soft:#3a1d22}
-.ie-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--ie-line);background:var(--ie-bg)}
-.ie-title{display:flex;align-items:center;gap:8px;min-width:0}
+.ie-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 14px;border-bottom:1px solid var(--ie-line);background:var(--ie-bg)}
+.ie-title{display:flex;align-items:center;gap:9px;min-width:0}
+.ie-head-avatar{position:relative;width:32px;height:32px;flex:0 0 32px;border-radius:999px;background:var(--ie-accent);color:var(--ie-accent-ink);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;overflow:visible}
+.ie-head-avatar img{width:32px;height:32px;border-radius:999px;object-fit:cover;display:block;border:1px solid var(--ie-line)}
+.ie-head-avatar .ie-dot{position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border:2px solid var(--ie-bg);background:#22c55e}
+.ie-root[data-busy=true] .ie-head-avatar .ie-dot{background:var(--ie-accent)}
+.ie-title-stack{display:flex;flex-direction:column;min-width:0;line-height:1.2}
 .ie-title-text{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ie-presence{font-size:11.5px;color:var(--ie-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ie-root[data-busy=true] .ie-presence{color:var(--ie-accent);font-weight:500}
+.ie-search-bar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--ie-line);background:var(--ie-bg)}
+.ie-search-bar[hidden]{display:none}
+.ie-search-input{flex:1 1 auto;min-width:0;height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--ie-line);background:var(--ie-surface);font-size:13px;outline:none}
+.ie-search-input:focus{border-color:var(--ie-accent)}
+.ie-search-count{font-size:11.5px;color:var(--ie-muted);white-space:nowrap}
+.ie-date-sep{align-self:center;margin:6px 0 2px;padding:2px 10px;border-radius:999px;background:rgba(17,17,17,.06);color:var(--ie-muted);font-size:11px;font-weight:600}
+.ie-root[data-ie-theme=dark] .ie-date-sep{background:rgba(255,255,255,.08)}
+.ie-msg-line{display:flex;align-items:flex-end;gap:7px;max-width:100%;min-width:0}
+.ie-msg[data-role=user] .ie-msg-line{flex-direction:row-reverse}
+.ie-msg[data-grouped=true]{margin-top:-6px}
+.ie-avatar{width:24px;height:24px;min-width:24px;border-radius:999px;overflow:hidden;flex:0 0 24px;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;background:var(--ie-accent-soft);color:var(--ie-accent);border:1px solid var(--ie-line)}
+.ie-msg[data-role=user] .ie-avatar{background:var(--ie-ink);color:var(--ie-bg);border-color:transparent}
+.ie-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.ie-avatar-spacer{width:24px;min-width:24px;flex:0 0 24px}
+.ie-msg[data-role=agent] .ie-actions{padding-left:31px}
+.ie-msg[data-role=user] .ie-actions{padding-right:31px}
+.ie-quote[data-ie-jump]{cursor:pointer}
+.ie-quote[data-ie-jump]:hover{background:rgba(15,107,94,.13)}
+.ie-msg[data-highlight=true] .ie-bubble{box-shadow:0 0 0 2.5px var(--ie-accent)}
+.ie-act[data-ie-delete]:hover{color:var(--ie-danger);background:var(--ie-danger-soft)}
+.ie-jump{position:absolute;right:14px;bottom:112px;z-index:2;width:34px;height:34px;border-radius:999px;border:1px solid var(--ie-line);background:var(--ie-bg);color:var(--ie-ink);box-shadow:var(--ie-shadow);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ie-jump[hidden]{display:none}
+.ie-jump:hover{border-color:var(--ie-accent);color:var(--ie-accent)}
+.ie-jump svg{width:15px;height:15px}
+.ie-toast{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);z-index:4;display:inline-flex;align-items:center;gap:10px;padding:7px 13px;border-radius:999px;background:var(--ie-ink);color:var(--ie-bg);font-size:12.5px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.ie-toast[hidden]{display:none}
+.ie-toast-undo{border:0;background:transparent;color:#38bdf8;font:inherit;font-weight:700;cursor:pointer;padding:0 2px}
 .ie-badge{font-size:11.5px;font-weight:600;color:var(--ie-accent);background:var(--ie-accent-soft);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .ie-dot{width:8px;height:8px;border-radius:50%;background:var(--ie-accent);flex:0 0 auto}
 .ie-root[data-busy=true] .ie-dot{animation:ie-pulse 1.1s ease-in-out infinite}
@@ -149,6 +183,8 @@ const ICONS = {
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  arrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/></svg>',
 };
 
 function ensureStyle(doc) {
@@ -197,6 +233,9 @@ export function mountInputEngine(container, options = {}) {
   const opts = {
     title: 'Agent',
     badge: '',
+    agentAvatar: '',
+    userAvatar: '',
+    userLabel: 'You',
     placeholder: 'Message the agent',
     welcome: 'Ask anything. Attach a file with +, swipe a message to quote it.',
     suggestions: [],
@@ -235,6 +274,8 @@ export function mountInputEngine(container, options = {}) {
   let clearArmed = false;
   let clearTimer = null;
   let flashTimer = null;
+  let toastTimer = null;
+  let searchQuery = '';
   const controllers = new Map();
 
   const root = doc.createElement('div');
@@ -243,13 +284,27 @@ export function mountInputEngine(container, options = {}) {
   root.dataset.historyScope = opts.historyScope;
   root.innerHTML = `
     <div class="ie-head">
-      <div class="ie-title"><span class="ie-dot" aria-hidden="true"></span><span class="ie-title-text"></span><span class="ie-badge" hidden></span></div>
+      <div class="ie-title">
+        <span class="ie-head-avatar" data-ie="head-avatar" aria-hidden="true"><span class="ie-dot"></span></span>
+        <div class="ie-title-stack">
+          <span class="ie-title-text"></span>
+          <span class="ie-presence" data-ie="presence">Ready</span>
+        </div>
+        <span class="ie-badge" hidden></span>
+      </div>
       <div class="ie-head-actions">
+        <button type="button" class="ie-ghost" data-ie="search" aria-label="Search messages" title="Search messages">${ICONS.search}</button>
         <button type="button" class="ie-ghost" data-ie="history" aria-haspopup="dialog">${ICONS.history}<span>History</span></button>
         <button type="button" class="ie-ghost" data-ie="clear">${ICONS.clear}<span>Clear</span></button>
       </div>
     </div>
+    <div class="ie-search-bar" data-ie="search-bar" hidden>
+      <input type="search" class="ie-search-input" data-ie="search-input" placeholder="Search this conversation..." aria-label="Search conversation">
+      <span class="ie-search-count" data-ie="search-count"></span>
+    </div>
     <div class="ie-stream" role="log" aria-live="polite" aria-relevant="additions text"></div>
+    <button type="button" class="ie-jump" data-ie="jump" aria-label="Jump to latest" title="Jump to latest" hidden>${ICONS.arrowDown}</button>
+    <div class="ie-toast" data-ie="toast" role="status" hidden></div>
     <div class="ie-progress" hidden role="status"><span class="ie-progress-track"><i></i></span><span class="ie-progress-label"></span><button type="button" class="ie-stop" data-ie="stop">Stop</button></div>
     <form class="ie-composer" novalidate>
       <div class="ie-context" hidden><div class="ie-context-body"><b></b><span></span></div><button type="button" class="ie-x" data-ie="cancel-context" aria-label="Cancel">${ICONS.close}</button></div>
@@ -274,7 +329,10 @@ export function mountInputEngine(container, options = {}) {
 
   const $ = (sel) => root.querySelector(sel);
   const el = {
+    headAvatar: $('[data-ie=head-avatar]'), presence: $('[data-ie=presence]'),
     title: $('.ie-title-text'), badge: $('.ie-badge'), stream: $('.ie-stream'), progress: $('.ie-progress'),
+    searchBar: $('[data-ie=search-bar]'), searchInput: $('[data-ie=search-input]'), searchCount: $('[data-ie=search-count]'),
+    jump: $('[data-ie=jump]'), toast: $('[data-ie=toast]'),
     progressTrack: $('.ie-progress-track'), progressBar: $('.ie-progress-track i'), progressLabel: $('.ie-progress-label'),
     form: $('.ie-composer'), context: $('.ie-context'), contextTitle: $('.ie-context-body b'), contextText: $('.ie-context-body span'),
     chips: $('.ie-chips'), textarea: $('.ie-textarea'), send: $('.ie-send'), tools: $('.ie-tools'), toolbar: $('.ie-toolbar'),
@@ -289,9 +347,41 @@ export function mountInputEngine(container, options = {}) {
   root.querySelector('label.ie-sr').setAttribute('for', inputId);
   const defaultHint = el.hint.textContent;
 
+  function avatarInitial(label, fallback = 'A') {
+    const clean = String(label || '').trim();
+    return (clean[0] || fallback).toUpperCase();
+  }
+
+  function formatDateSep(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const now = new Date();
+    const key = (x) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+    if (key(d) === key(now)) return 'Today';
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (key(d) === key(yest)) return 'Yesterday';
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  }
+
+  function showToast(text, { undoLabel = '', onUndo = null, durationMs = 5000 } = {}) {
+    if (!el.toast) return;
+    clearTimeout(toastTimer);
+    el.toast.innerHTML = `<span>${escapeHtml(text)}</span>${undoLabel && onUndo ? `<button type="button" class="ie-toast-undo" data-ie="toast-undo">${escapeHtml(undoLabel)}</button>` : ''}`;
+    el.toast.hidden = false;
+    const btn = el.toast.querySelector('[data-ie=toast-undo]');
+    if (btn && onUndo) {
+      btn.addEventListener('click', () => { clearTimeout(toastTimer); el.toast.hidden = true; onUndo(); });
+    }
+    toastTimer = setTimeout(() => { el.toast.hidden = true; }, Math.max(1200, durationMs));
+  }
+
   function applyChrome() {
     el.commandToggle.hidden = !commands.size;
     el.title.textContent = opts.title;
+    if (el.headAvatar) {
+      el.headAvatar.innerHTML = `${opts.agentAvatar ? `<img src="${escapeHtml(opts.agentAvatar)}" alt="">` : escapeHtml(avatarInitial(opts.title, 'A'))}<span class="ie-dot" aria-hidden="true"></span>`;
+    }
     el.badge.hidden = !opts.badge;
     el.badge.textContent = opts.badge || '';
     el.textarea.placeholder = opts.placeholder;
@@ -326,9 +416,9 @@ export function mountInputEngine(container, options = {}) {
     flashTimer = setTimeout(() => { el.hint.textContent = defaultHint; el.hint.dataset.flash = 'false'; el.hint.style.display = ''; }, 2600);
   }
 
-  function messageHtml(m) {
+  function messageHtml(m, { grouped = false, showAvatar = true } = {}) {
     const isUser = m.role === 'user';
-    const quote = m.replyTo ? `<div class="ie-quote"><b>${m.replyTo.role === 'user' ? 'You' : escapeHtml(opts.title)}</b>${escapeHtml(summarize(m.replyTo.text, 140))}</div>` : '';
+    const quote = m.replyTo ? `<div class="ie-quote"${m.replyTo.id ? ` data-ie-jump="${escapeHtml(m.replyTo.id)}" title="Jump to message"` : ''}><b>${m.replyTo.role === 'user' ? escapeHtml(opts.userLabel) : escapeHtml(opts.title)}</b>${escapeHtml(summarize(m.replyTo.text, 140))}</div>` : '';
     const files = (m.attachments || []).length ? `<div class="ie-files">${m.attachments.map((a) => (a.dataUrl && /^image\//.test(a.type) ? `<img src="${escapeHtml(a.dataUrl)}" alt="${escapeHtml(a.name)}">` : `<span class="ie-file">${ICONS.file}<span>${escapeHtml(a.name)}</span></span>`)).join('')}</div>` : '';
     let body;
     if (!isUser && m.streaming && !m.text) {
@@ -342,24 +432,75 @@ export function mountInputEngine(container, options = {}) {
     const busy = store.isBusy();
     const actions = [];
     if (!(m.streaming && !m.text)) actions.push(`<button type="button" class="ie-act" data-ie-reply="${m.id}" aria-label="Reply to this message">${ICONS.reply}<span>Reply</span></button>`);
+    if (m.text && !m.streaming) actions.push(`<button type="button" class="ie-act" data-ie-copy="${m.id}" aria-label="Copy message">${ICONS.copy}<span>Copy</span></button>`);
     if (isUser && !busy) actions.push(`<button type="button" class="ie-act" data-ie-edit="${m.id}" aria-label="Edit this message">${ICONS.edit}<span>Edit</span></button>`);
-    if (!isUser && m.text && !m.streaming) actions.push(`<button type="button" class="ie-act" data-ie-copy="${m.id}" aria-label="Copy reply">${ICONS.copy}<span>Copy</span></button>`);
-    return `<div class="ie-msg" data-id="${m.id}" data-role="${isUser ? 'user' : 'agent'}" data-status="${isUser ? m.status : (m.streaming ? 'streaming' : 'done')}">
+    if (!m.streaming) actions.push(`<button type="button" class="ie-act" data-ie-delete="${m.id}" aria-label="Delete message">${ICONS.clear}<span>Delete</span></button>`);
+    const avatarSrc = isUser ? opts.userAvatar : opts.agentAvatar;
+    const avatarHtml = showAvatar
+      ? `<span class="ie-avatar" aria-hidden="true">${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="">` : escapeHtml(avatarInitial(isUser ? opts.userLabel : opts.title, isUser ? 'Y' : 'A'))}</span>`
+      : '<span class="ie-avatar-spacer" aria-hidden="true"></span>';
+    return `<div class="ie-msg" data-id="${m.id}" data-role="${isUser ? 'user' : 'agent'}" data-grouped="${grouped ? 'true' : 'false'}" data-status="${isUser ? m.status : (m.streaming ? 'streaming' : 'done')}">
       <span class="ie-swipe-hint" aria-hidden="true">${ICONS.reply}</span>
-      <div class="ie-bubble">${quote}${files}${body}${meta}</div>${error}
+      <div class="ie-msg-line">${avatarHtml}<div class="ie-bubble">${quote}${files}${body}${meta}</div></div>${error}
       <div class="ie-actions">${actions.join('')}</div></div>`;
+  }
+
+  function syncJumpButton() {
+    if (!el.jump) return;
+    const dist = el.stream.scrollHeight - el.stream.scrollTop - el.stream.clientHeight;
+    el.jump.hidden = !(dist > 140);
+  }
+
+  function patchStreaming(meta) {
+    if (!meta || (meta.type !== 'delta' && meta.type !== 'progress') || searchQuery.trim()) return false;
+    const m = store.getMessage(meta.agentId);
+    if (!m) return false;
+    const row = el.stream.querySelector(`.ie-msg[data-id="${m.id}"]`);
+    if (!row) return false;
+    const nearBottom = el.stream.scrollHeight - el.stream.scrollTop - el.stream.clientHeight < 80;
+    const textEl = row.querySelector('.ie-text');
+    if (m.text && textEl) {
+      textEl.innerHTML = renderRichText(m.text);
+      if (nearBottom) el.stream.scrollTop = el.stream.scrollHeight;
+      syncJumpButton();
+      return true;
+    }
+    if (!m.text && m.progress) {
+      const phaseEl = row.querySelector('.ie-phase');
+      if (phaseEl) {
+        phaseEl.textContent = m.progress.label;
+        return true;
+      }
+    }
+    return false;
   }
 
   function renderStream() {
     const thread = store.getThread();
     const nearBottom = el.stream.scrollHeight - el.stream.scrollTop - el.stream.clientHeight < 80;
-    if (!thread.messages.length) {
-      el.stream.innerHTML = `<div class="ie-empty"><p>${escapeHtml(opts.welcome)}</p>${opts.suggestions?.length ? `<div class="ie-suggestions">${opts.suggestions.map((s) => `<button type="button" class="ie-suggestion" data-ie-suggest="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div>` : ''}</div>`;
+    const q = searchQuery.trim().toLowerCase();
+    const visible = q ? thread.messages.filter((m) => String(m.text || '').toLowerCase().includes(q)) : thread.messages;
+    if (el.searchCount) el.searchCount.textContent = q ? `${visible.length} found` : '';
+    if (!visible.length) {
+      el.stream.innerHTML = q
+        ? '<div class="ie-empty"><p>No matching messages.</p></div>'
+        : `<div class="ie-empty"><p>${escapeHtml(opts.welcome)}</p>${opts.suggestions?.length ? `<div class="ie-suggestions">${opts.suggestions.map((s) => `<button type="button" class="ie-suggestion" data-ie-suggest="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div>` : ''}</div>`;
     } else {
-      el.stream.innerHTML = thread.messages.map(messageHtml).join('');
+      let prevDay = '';
+      el.stream.innerHTML = visible.map((m, idx) => {
+        const day = formatDateSep(m.createdAt);
+        const showDay = Boolean(day && day !== prevDay);
+        if (day) prevDay = day;
+        const prev = idx > 0 ? visible[idx - 1] : null;
+        const next = idx < visible.length - 1 ? visible[idx + 1] : null;
+        const grouped = Boolean(prev && !showDay && prev.role === m.role);
+        const showAvatar = !(next && next.role === m.role && formatDateSep(next.createdAt) === day);
+        return `${showDay ? `<div class="ie-date-sep" role="separator">${escapeHtml(day)}</div>` : ''}${messageHtml(m, { grouped, showAvatar })}`;
+      }).join('');
     }
     if (nearBottom || forceScroll) el.stream.scrollTop = el.stream.scrollHeight;
     forceScroll = false;
+    syncJumpButton();
   }
   let forceScroll = true;
 
@@ -367,6 +508,11 @@ export function mountInputEngine(container, options = {}) {
     const running = store.getThread().messages.find((m) => m.role === 'agent' && m.streaming);
     root.dataset.busy = running ? 'true' : 'false';
     el.progress.hidden = !running;
+    if (el.presence) {
+      el.presence.textContent = running
+        ? (running.progress?.label || (running.text ? 'Typing...' : 'Thinking...'))
+        : 'Ready';
+    }
     if (running) {
       const p = running.progress;
       el.progressLabel.textContent = p ? `${p.label}${Number.isFinite(p.percent) ? ` · ${p.percent}%` : ''}` : (running.text ? 'Replying' : 'Waiting for the agent');
@@ -455,10 +601,23 @@ export function mountInputEngine(container, options = {}) {
     }).join('');
   }
 
-  function renderAll() {
-    renderStream();
+  function renderAll(_state, meta) {
+    if (!patchStreaming(meta)) renderStream();
     renderProgress();
     if (!el.history.hidden) renderHistory();
+  }
+
+  function deleteMessage(id) {
+    const removed = store.deleteMessage(id);
+    if (!removed) return null;
+    if (replyTarget?.id === id) { replyTarget = null; renderComposerExtras(); }
+    if (editingId === id) { editingId = null; el.textarea.value = ''; renderComposerExtras(); }
+    showToast('Message deleted', {
+      undoLabel: 'Undo',
+      durationMs: 5000,
+      onUndo: () => { store.restoreMessage(removed.message, removed.index); },
+    });
+    return removed;
   }
 
   store.subscribe(renderAll);
@@ -603,11 +762,29 @@ export function mountInputEngine(container, options = {}) {
 
   // Event wiring
   root.addEventListener('click', (e) => {
+    const jumpQuote = e.target.closest?.('[data-ie-jump]');
+    if (jumpQuote && root.contains(jumpQuote)) {
+      const targetRow = el.stream.querySelector(`.ie-msg[data-id="${jumpQuote.dataset.ieJump}"]`);
+      if (targetRow) {
+        targetRow.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        targetRow.dataset.highlight = 'true';
+        setTimeout(() => { delete targetRow.dataset.highlight; }, 1300);
+      }
+      return;
+    }
     const t = e.target.closest('button');
     if (!t || !root.contains(t)) return;
     const action = t.dataset.ie;
     if (action === 'attach') el.file.click();
-    else if (action === 'commands') {
+    else if (action === 'search') {
+      const opening = el.searchBar.hidden;
+      el.searchBar.hidden = !opening;
+      if (opening) el.searchInput.focus();
+      else if (searchQuery) { searchQuery = ''; el.searchInput.value = ''; renderStream(); }
+    } else if (action === 'jump') {
+      el.stream.scrollTo?.({ top: el.stream.scrollHeight, behavior: 'smooth' });
+      el.jump.hidden = true;
+    } else if (action === 'commands') {
       if (el.commandPicker.hidden) {
         showCommands();
         el.commandPicker.querySelector('button')?.focus();
@@ -634,6 +811,7 @@ export function mountInputEngine(container, options = {}) {
     } else if (t.dataset.ieMode) { settings.mode = t.dataset.ieMode; renderTools(); }
     else if (t.dataset.ieReply) startReply(t.dataset.ieReply);
     else if (t.dataset.ieEdit) startEdit(t.dataset.ieEdit);
+    else if (t.dataset.ieDelete) deleteMessage(t.dataset.ieDelete);
     else if (t.dataset.ieRetry) retry(t.dataset.ieRetry);
     else if (t.dataset.ieRemove) { attachments = attachments.filter((a) => a.id !== t.dataset.ieRemove); renderComposerExtras(); }
     else if (t.dataset.ieSuggest) submit(t.dataset.ieSuggest);
@@ -650,6 +828,11 @@ export function mountInputEngine(container, options = {}) {
     if (e.target === el.file) { addFiles(el.file.files); el.file.value = ''; }
   });
 
+  el.stream.addEventListener('scroll', syncJumpButton, { passive: true });
+  el.searchInput?.addEventListener('input', () => {
+    searchQuery = el.searchInput.value;
+    renderStream();
+  });
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   el.textarea.addEventListener('input', () => {
     autoGrow();
@@ -715,7 +898,11 @@ export function mountInputEngine(container, options = {}) {
       if (Math.abs(dy) > 12) { swipe = null; return; }
       if (dx > 10 && Math.abs(dx) > Math.abs(dy)) swipe.active = true; else return;
     }
+    const prevDx = swipe.dx;
     swipe.dx = Math.max(0, Math.min(dx, 90));
+    if (swipe.dx >= 56 && prevDx < 56 && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(10); } catch {}
+    }
     const msg = el.stream.querySelector(`.ie-msg[data-id="${swipe.id}"]`);
     if (msg) { msg.dataset.swiping = 'true'; msg.querySelector('.ie-bubble').style.transform = `translateX(${swipe.dx}px)`; }
   });
@@ -741,6 +928,7 @@ export function mountInputEngine(container, options = {}) {
     addAttachment: (file) => addFiles([file]),
     replyTo: startReply,
     edit: startEdit,
+    deleteMessage,
     retry,
     stop: stopAll,
     clear: clearConversation,

@@ -183,10 +183,10 @@ export function createStore({ storage = null, storageKey = 'input-engine', now =
     } catch { /* quota: keep running in memory */ }
   }
 
-  function emit() {
+  function emit(meta = null) {
     state.current.updatedAt = now();
     persist();
-    for (const fn of listeners) fn(state);
+    for (const fn of listeners) fn(state, meta);
   }
 
   const find = (id) => state.current.messages.find((m) => m.id === id) || null;
@@ -255,7 +255,26 @@ export function createStore({ storage = null, storageKey = 'input-engine', now =
         default:
           return;
       }
-      emit();
+      emit({ type: event.type, userId, agentId });
+    },
+
+    // Removes a single message or reply and returns its snapshot + index for instant Undo.
+    deleteMessage(id) {
+      const at = indexOf(id);
+      if (at === -1) return null;
+      const [removed] = state.current.messages.splice(at, 1);
+      emit({ type: 'delete', id });
+      return { message: removed, index: at };
+    },
+
+    restoreMessage(message, index = -1) {
+      if (!message || find(message.id)) return false;
+      const at = Number.isInteger(index) && index >= 0 && index <= state.current.messages.length
+        ? index
+        : state.current.messages.length;
+      state.current.messages.splice(at, 0, message);
+      emit({ type: 'restore', id: message.id });
+      return true;
     },
 
     // Replaces a sent message's text and drops everything after it, so the agent answers the new version.

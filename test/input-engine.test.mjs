@@ -290,3 +290,20 @@ test('HTTP server registers commands and streams their zero-token event', async 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('deleteMessage removes a single message and restoreMessage puts it back at the exact index', () => {
+  const store = createStore({ storage: memoryStorage(), storageKey: 'del-test' });
+  const u1 = store.addUserMessage({ text: 'First question' });
+  const a1 = store.addAgentMessage(u1.id);
+  store.applyEvent(u1.id, a1.id, { type: 'delta', text: 'First reply' });
+  store.applyEvent(u1.id, a1.id, { type: 'done' });
+  const u2 = store.addUserMessage({ text: 'Second question' });
+
+  const removed = store.deleteMessage(a1.id);
+  assert.equal(removed.index, 1);
+  assert.equal(removed.message.id, a1.id);
+  assert.deepEqual(store.getThread().messages.map((m) => m.id), [u1.id, u2.id]);
+
+  assert.equal(store.restoreMessage(removed.message, removed.index), true);
+  assert.deepEqual(store.getThread().messages.map((m) => m.id), [u1.id, a1.id, u2.id]);
+});
