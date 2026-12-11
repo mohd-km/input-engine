@@ -140,6 +140,12 @@ export const INPUT_ENGINE_CSS = `
 .ie-icon-btn svg{width:18px;height:18px}
 .ie-textarea{flex:1 1 auto;min-width:0;min-height:40px;max-height:180px;resize:none;border:1px solid var(--ie-line);border-radius:20px;padding:9px 14px;background:var(--ie-surface);line-height:1.4;outline:none;transition:border-color .15s,box-shadow .15s}
 .ie-textarea:focus{border-color:var(--ie-accent);box-shadow:0 0 0 3px rgba(15,107,94,.14);background:var(--ie-bg)}
+.ie-input-box{display:flex;align-items:flex-end;flex:1 1 auto;min-width:0;border:1px solid var(--ie-line);border-radius:20px;background:var(--ie-surface)}
+.ie-input-box:focus-within{border-color:var(--ie-accent)}
+.ie-input-box .ie-textarea{border:0;background:transparent;box-shadow:none}
+.ie-input-box .ie-agent-switch{border:0;background:transparent;color:var(--ie-muted);width:36px;margin-right:2px}
+.ie-input-box .ie-agent-switch:hover,.ie-input-box .ie-agent-switch[aria-expanded=true]{background:var(--ie-accent-soft);color:var(--ie-accent)}
+.ie-tools:not([hidden]){display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ie-send{width:40px;height:40px;flex:0 0 auto;border:0;border-radius:999px;background:var(--ie-accent);color:var(--ie-accent-ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s,transform .1s}
 .ie-send:active{transform:scale(.94)}
 .ie-send:disabled{opacity:.38;cursor:not-allowed}
@@ -176,7 +182,8 @@ export const INPUT_ENGINE_CSS = `
 `;
 
 const ICONS = {
-  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-7.9-2.8 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.8-8A2 2 0 0 1 5.6 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2.1l-1.3 1.3a14 14 0 0 0 5.5 5.5l1.3-1.3a2 2 0 0 1 2.1-.6l2.2.3a2 2 0 0 1 1.7 1.9Z"/></svg>',
+  wave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg>',
+  switchAgent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   bolt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-12h-8l1-8Z"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
@@ -229,6 +236,8 @@ function readFile(file) {
   });
 }
 
+const callbackAttemptsByDocument = new WeakMap();
+
 export function mountInputEngine(container, options = {}) {
   if (!container) throw new Error('mountInputEngine needs a container element');
   const doc = container.ownerDocument || document;
@@ -260,7 +269,8 @@ export function mountInputEngine(container, options = {}) {
   const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   let adapter = opts.adapter || createDemoAdapter();
   let commands = createCommandRegistry(opts.commands);
-  const voice = createVoiceCallback();
+  if (!callbackAttemptsByDocument.has(doc)) callbackAttemptsByDocument.set(doc, new Set());
+  const voice = createVoiceCallback(callbackAttemptsByDocument.get(doc));
   let voicePending = false;
 
   let storage = null;
@@ -318,14 +328,17 @@ export function mountInputEngine(container, options = {}) {
       <div class="ie-chips" hidden></div>
       <div class="ie-row">
         <button type="button" class="ie-icon-btn" data-ie="attach" aria-label="Attach files" title="Attach files">${ICONS.plus}</button>
-        <label class="ie-sr" for="">Message</label>
-        <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
+        <div class="ie-input-box">
+          <label class="ie-sr" for="">Message</label>
+          <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
+          <button type="button" class="ie-icon-btn ie-agent-switch" data-ie="switch-agent" aria-label="Switch agent" aria-expanded="false" title="Switch agent" hidden>${ICONS.switchAgent}</button>
+        </div>
         <button type="button" class="ie-icon-btn ie-command-toggle" data-ie="commands" aria-label="Slash commands" aria-expanded="false" title="Slash commands" hidden>${ICONS.bolt}</button>
-        <button type="button" class="ie-icon-btn" data-ie="voice-callback" aria-label="Request voice callback" title="Request voice callback" hidden>${ICONS.phone}</button>
+        <button type="button" class="ie-icon-btn" data-ie="voice-callback" aria-label="Live Voice" title="Live Voice" hidden>${ICONS.wave}</button>
         <button type="submit" class="ie-send" aria-label="Send" title="Send">${ICONS.send}</button>
       </div>
       <p class="ie-voice-status" data-ie="voice-status" role="status" hidden></p>
-      <div class="ie-toolbar"><span class="ie-tools"></span><span class="ie-hint">Enter to send, Shift+Enter for a new line</span></div>
+      <div class="ie-toolbar"><div class="ie-tools" role="group" aria-label="Agent settings" hidden></div><span class="ie-hint">Enter to send, Shift+Enter for a new line</span></div>
       <div class="ie-command-picker" role="group" aria-label="Slash commands" hidden></div>
       <input type="file" hidden multiple>
     </form>
@@ -347,11 +360,14 @@ export function mountInputEngine(container, options = {}) {
     chips: $('.ie-chips'), textarea: $('.ie-textarea'), send: $('.ie-send'), tools: $('.ie-tools'), toolbar: $('.ie-toolbar'),
     hint: $('.ie-hint'), file: $('input[type=file]'), history: $('.ie-history'), historyList: $('.ie-history-list'),
     commandToggle: $('.ie-command-toggle'), commandPicker: $('.ie-command-picker'),
+    switchAgent: $('[data-ie=switch-agent]'),
     voice: $('[data-ie=voice-callback]'), voiceStatus: $('[data-ie=voice-status]'),
     clear: $('[data-ie=clear]'), deleteHistory: $('[data-ie=delete-history]'),
   };
   const inputId = makeId('ie-input');
   el.textarea.id = inputId;
+  el.tools.id = `${inputId}-agent-settings`;
+  el.switchAgent.setAttribute('aria-controls', el.tools.id);
   el.commandPicker.id = `${inputId}-commands`;
   el.commandToggle.setAttribute('aria-controls', el.commandPicker.id);
   root.querySelector('label.ie-sr').setAttribute('for', inputId);
@@ -436,10 +452,13 @@ export function mountInputEngine(container, options = {}) {
       parts.push(`<select class="ie-select" data-ie-setting="effort" aria-label="Effort">${efforts.map((m) => `<option value="${escapeHtml(m.value)}"${m.value === settings.effort ? ' selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select>`);
     }
     el.tools.innerHTML = parts.join('');
-    el.tools.style.display = parts.length ? 'inline-flex' : 'none';
-    el.tools.style.gap = '8px';
-    el.tools.style.flexWrap = 'wrap';
-    el.tools.style.alignItems = 'center';
+    el.switchAgent.hidden = !parts.length;
+    if (!parts.length) showAgentSettings(false);
+  }
+
+  function showAgentSettings(open) {
+    el.tools.hidden = !open;
+    el.switchAgent.setAttribute('aria-expanded', String(open));
   }
 
   function flash(text) {
@@ -867,6 +886,7 @@ export function mountInputEngine(container, options = {}) {
     searchQuery = el.searchInput.value;
     renderStream();
   });
+  el.switchAgent.addEventListener('click', () => showAgentSettings(el.tools.hidden));
   el.voice.addEventListener('click', requestVoiceCallback);
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   el.textarea.addEventListener('input', () => {
@@ -907,6 +927,9 @@ export function mountInputEngine(container, options = {}) {
       if (restoreFocus) el.commandToggle.focus();
     } else if (!el.history.hidden) {
       closeHistory();
+    } else if (!el.tools.hidden && root.contains(doc.activeElement)) {
+      showAgentSettings(false);
+      el.switchAgent.focus();
     }
   };
   const dismissCommands = (e) => {

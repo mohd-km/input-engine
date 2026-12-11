@@ -112,7 +112,7 @@ You can also pass your own adapter object implementing `async send(request, emit
 
 ## One-tap voice callback
 
-Set `voiceCallback` to add a callback button. Pass a server-issued `requestId`, a
+Set `voiceCallback` to add the Live Voice waveform button. Pass a server-issued `requestId`, a
 `getContext()` hook that identifies the current app view or selected item, and
 an async `request(payload)` function that hands the request to your own server.
 The payload includes `requestId`, `noRedial: true`, and the approved context
@@ -120,10 +120,13 @@ fields `app`, `surface`, and `subjectId`. The app identifier is required.
 Use short identifiers for these fields. Your server can look up the selected
 item after authenticating the request.
 
-The composer sends a request ID once, including when the outcome is uncertain.
+Composers on the same page submit a request ID once, even if the outcome is uncertain.
 Have your server reserve that ID before dialing and refuse duplicate requests
 across tabs and reloads. Supply a fresh ID for a new intentional call after the
 previous request is resolved. The local demo simulates accepting a callback.
+
+Use the Switch agent button inside the message box to open mode, model and
+effort controls. The button appears when the host supplies those options.
 
 ## Deterministic slash commands
 

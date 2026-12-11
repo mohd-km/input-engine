@@ -1,8 +1,7 @@
 const CONTEXT_FIELDS = ['app', 'surface', 'subjectId'];
 const CONTEXT_VALUE = /^(?=[a-z0-9_-]*[a-z])[a-z0-9][a-z0-9_-]{0,79}$/i;
 
-export function createVoiceCallback() {
-  const attempts = new Set();
+export function createVoiceCallback(attempts = new Set()) {
 
   function available(config) {
     return typeof config?.request === 'function'
