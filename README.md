@@ -158,6 +158,14 @@ Input Engine runs locally on one PC with zero cloud setup. If you want to reach 
 
 ## Ecosystem
 
+[Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
+
+In the connected system, one tap on the Live Voice waveform in [Input Engine](https://input.mohammed-km.in/) hands off to [AI Voice Desk](https://voice.mohammed-km.in/) with the current app context already loaded. A no-redial guard blocks repeat calls.
+
+[Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
+
+Each open-source edition runs independently.
+
 Input Engine is part of a set of standalone open-source tools released alongside their interactive showcases:
 
 | Tool | Interactive Showcase | Source |
