@@ -6,6 +6,7 @@ import {
   createCommandRegistry, dispatchRequest, formatBytes, makeId, renderRichText, summarize, validateAttachment,
 } from './core.js';
 import { createDemoAdapter } from './adapters.js';
+import { createVoiceCallback } from './voice-callback.js';
 
 export { createDemoAdapter, createHttpAdapter } from './adapters.js';
 export { createStore, renderRichText, DELIVERY_STATES } from './core.js';
@@ -133,6 +134,8 @@ export const INPUT_ENGINE_CSS = `
 .ie-row{display:flex;align-items:flex-end;gap:7px}
 .ie-icon-btn{width:40px;height:40px;flex:0 0 auto;border-radius:999px;border:1px solid var(--ie-line);background:var(--ie-bg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
 .ie-icon-btn[hidden]{display:none}
+.ie-icon-btn:disabled{opacity:.5;cursor:default}
+.ie-voice-status{margin:0;color:var(--ie-muted);font-size:12px}
 .ie-icon-btn:hover{border-color:var(--ie-accent);color:var(--ie-accent);background:var(--ie-accent-soft)}
 .ie-icon-btn svg{width:18px;height:18px}
 .ie-textarea{flex:1 1 auto;min-width:0;min-height:40px;max-height:180px;resize:none;border:1px solid var(--ie-line);border-radius:20px;padding:9px 14px;background:var(--ie-surface);line-height:1.4;outline:none;transition:border-color .15s,box-shadow .15s}
@@ -173,6 +176,7 @@ export const INPUT_ENGINE_CSS = `
 `;
 
 const ICONS = {
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-7.9-2.8 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.8-8A2 2 0 0 1 5.6 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2.1l-1.3 1.3a14 14 0 0 0 5.5 5.5l1.3-1.3a2 2 0 0 1 2.1-.6l2.2.3a2 2 0 0 1 1.7 1.9Z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   bolt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-12h-8l1-8Z"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>',
@@ -248,6 +252,7 @@ export function mountInputEngine(container, options = {}) {
     accept: 'image/*,.pdf,.txt,.md,.csv,.json,.log,.js,.ts,.py,.html,.css',
     limits: {},
     getContext: null,
+    voiceCallback: null,
     onEvent: null,
     onSend: null,
     ...options,
@@ -255,6 +260,8 @@ export function mountInputEngine(container, options = {}) {
   const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   let adapter = opts.adapter || createDemoAdapter();
   let commands = createCommandRegistry(opts.commands);
+  const voice = createVoiceCallback();
+  let voicePending = false;
 
   let storage = null;
   if (opts.storageKey) { try { storage = window.localStorage; } catch { storage = null; } }
@@ -314,8 +321,10 @@ export function mountInputEngine(container, options = {}) {
         <label class="ie-sr" for="">Message</label>
         <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
         <button type="button" class="ie-icon-btn ie-command-toggle" data-ie="commands" aria-label="Slash commands" aria-expanded="false" title="Slash commands" hidden>${ICONS.bolt}</button>
+        <button type="button" class="ie-icon-btn" data-ie="voice-callback" aria-label="Request voice callback" title="Request voice callback" hidden>${ICONS.phone}</button>
         <button type="submit" class="ie-send" aria-label="Send" title="Send">${ICONS.send}</button>
       </div>
+      <p class="ie-voice-status" data-ie="voice-status" role="status" hidden></p>
       <div class="ie-toolbar"><span class="ie-tools"></span><span class="ie-hint">Enter to send, Shift+Enter for a new line</span></div>
       <div class="ie-command-picker" role="group" aria-label="Slash commands" hidden></div>
       <input type="file" hidden multiple>
@@ -338,6 +347,7 @@ export function mountInputEngine(container, options = {}) {
     chips: $('.ie-chips'), textarea: $('.ie-textarea'), send: $('.ie-send'), tools: $('.ie-tools'), toolbar: $('.ie-toolbar'),
     hint: $('.ie-hint'), file: $('input[type=file]'), history: $('.ie-history'), historyList: $('.ie-history-list'),
     commandToggle: $('.ie-command-toggle'), commandPicker: $('.ie-command-picker'),
+    voice: $('[data-ie=voice-callback]'), voiceStatus: $('[data-ie=voice-status]'),
     clear: $('[data-ie=clear]'), deleteHistory: $('[data-ie=delete-history]'),
   };
   const inputId = makeId('ie-input');
@@ -376,7 +386,31 @@ export function mountInputEngine(container, options = {}) {
     toastTimer = setTimeout(() => { el.toast.hidden = true; }, Math.max(1200, durationMs));
   }
 
+  function syncVoiceButton() {
+    el.voice.hidden = !voice.available(opts.voiceCallback);
+    el.voice.disabled = voicePending || voice.used(opts.voiceCallback);
+  }
+
+  async function requestVoiceCallback() {
+    if (voicePending || !voice.available(opts.voiceCallback) || voice.used(opts.voiceCallback)) return;
+    voicePending = true;
+    const pending = voice.request(opts.voiceCallback);
+    syncVoiceButton();
+    el.voiceStatus.hidden = false;
+    el.voiceStatus.textContent = 'Requesting voice callback…';
+    try {
+      await pending;
+      el.voiceStatus.textContent = 'Voice callback requested.';
+    } catch {
+      el.voiceStatus.textContent = 'Could not confirm the voice callback. Check its status.';
+    } finally {
+      voicePending = false;
+      syncVoiceButton();
+    }
+  }
+
   function applyChrome() {
+    syncVoiceButton();
     el.commandToggle.hidden = !commands.size;
     el.title.textContent = opts.title;
     if (el.headAvatar) {
@@ -833,6 +867,7 @@ export function mountInputEngine(container, options = {}) {
     searchQuery = el.searchInput.value;
     renderStream();
   });
+  el.voice.addEventListener('click', requestVoiceCallback);
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   el.textarea.addEventListener('input', () => {
     autoGrow();
