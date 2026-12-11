@@ -120,7 +120,7 @@ fields `app`, `surface`, and `subjectId`. The app identifier is required.
 Use short identifiers for these fields. Your server can look up the selected
 item after authenticating the request.
 
-Composers on the same page submit a request ID once, even if the outcome is uncertain.
+Composers in the same browser tab submit a request ID once, including after a reload when browser storage is available.
 Have your server reserve that ID before dialing and refuse duplicate requests
 across tabs and reloads. Supply a fresh ID for a new intentional call after the
 previous request is resolved. The local demo simulates accepting a callback.

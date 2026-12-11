@@ -238,6 +238,23 @@ function readFile(file) {
 
 const callbackAttemptsByDocument = new WeakMap();
 
+function callbackAttempts(doc) {
+  if (!callbackAttemptsByDocument.has(doc)) callbackAttemptsByDocument.set(doc, new Set());
+  const attempts = callbackAttemptsByDocument.get(doc);
+  const key = id => 'input-engine.voice-attempt:' + id;
+  return {
+    has(id) {
+      if (attempts.has(id)) return true;
+      try { return doc.defaultView?.sessionStorage.getItem(key(id)) === '1'; }
+      catch { return false; }
+    },
+    add(id) {
+      attempts.add(id);
+      try { doc.defaultView?.sessionStorage.setItem(key(id), '1'); } catch {}
+    },
+  };
+}
+
 export function mountInputEngine(container, options = {}) {
   if (!container) throw new Error('mountInputEngine needs a container element');
   const doc = container.ownerDocument || document;
@@ -269,8 +286,7 @@ export function mountInputEngine(container, options = {}) {
   const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   let adapter = opts.adapter || createDemoAdapter();
   let commands = createCommandRegistry(opts.commands);
-  if (!callbackAttemptsByDocument.has(doc)) callbackAttemptsByDocument.set(doc, new Set());
-  const voice = createVoiceCallback(callbackAttemptsByDocument.get(doc));
+  const voice = createVoiceCallback(callbackAttempts(doc));
   let voicePending = false;
 
   let storage = null;
