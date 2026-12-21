@@ -3,7 +3,7 @@
 // (OpenAI, Anthropic, Gemini), and a local simulated demo mode.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createCommandRegistry, dispatchRequest } from '../src/core.js';
+import { createCommandRegistry, dispatchRequest, normalizeRouting } from '../src/core.js';
 
 export const SUPPORTED_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy']);
 
@@ -236,11 +236,42 @@ export function runBackend(request, emit, signal, opts = {}) {
     runAgentBackend(req, forward, abortSignal, opts));
 }
 
+async function runWorker(request, emit, signal, opts, node, routingMode) {
+  const env = opts.env || process.env;
+  const prefix = `INPUT_ENGINE_${node.toUpperCase()}_WORKER`;
+  const endpoint = env[`${prefix}_URL`];
+  const token = env[`${prefix}_TOKEN`];
+  if (!endpoint || !token) throw new Error(`The ${node} worker needs ${prefix}_URL and ${prefix}_TOKEN`);
+
+  emit({ type: 'accepted' });
+  emit({ type: 'progress', label: `Waiting for ${node} worker` });
+  const response = await (opts.fetcher || fetch)(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prompt: buildPrompt(request), mode: routingMode, engine: 'auto',
+      hasContext: Boolean(request.replyTo || request.history?.length || Object.keys(request.context || {}).length),
+      scopeKey: request.scopeKey,
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error(`The ${node} worker returned HTTP ${response.status}`);
+  const { result } = await response.json();
+  if (typeof result !== 'string') throw new Error('Invalid worker result');
+  emit({ type: 'delta', text: result });
+  emit({ type: 'done', meta: { backend: 'agent-engine', node } });
+}
+
 async function runAgentBackend(request, emit, signal, opts) {
   const env = opts.env || process.env;
   const backend = opts.backend || request.backend || resolveBackend(env);
-  if (backend === 'demo') return runDemoBackend(request, emit, signal);
-  if (SUPPORTED_CLIS.includes(backend)) return runCliBackend(backend, request, emit, signal, opts);
-  if (['openai', 'anthropic', 'gemini-api'].includes(backend)) return runApiBackend(backend, request, emit, signal, opts);
+  const { routingMode, routingNode } = normalizeRouting(request.routing);
+  const routedRequest = routingMode === 'auto' ? request : { ...request, effort: routingMode };
+  if (routingNode !== 'auto' && (backend !== 'demo' || env[`INPUT_ENGINE_${routingNode.toUpperCase()}_WORKER_URL`])) {
+    return runWorker(routedRequest, emit, signal, opts, routingNode, routingMode);
+  }
+  if (backend === 'demo') return runDemoBackend(routedRequest, emit, signal);
+  if (SUPPORTED_CLIS.includes(backend)) return runCliBackend(backend, routedRequest, emit, signal, opts);
+  if (['openai', 'anthropic', 'gemini-api'].includes(backend)) return runApiBackend(backend, routedRequest, emit, signal, opts);
   throw new Error(`Unknown backend: ${backend}`);
 }

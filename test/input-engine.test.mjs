@@ -466,3 +466,29 @@ test('createLiveVoiceAdapter connects Gemini Live primary and falls back to Elev
   assert.ok(transitions.includes('live:elevenlabs'));
   assert.ok(transitions.includes('ended:none'));
 });
+
+test('a configured node receives the scoped request with the selected effort and worker token', async () => {
+  const events = [];
+  await runBackend({
+    text: 'Review the brief', scopeKey: 'build:example', routing: { node: 'pc', mode: 'think' },
+    context: { project: 'example' },
+  }, event => events.push(event), undefined, {
+    backend: 'demo',
+    env: { INPUT_ENGINE_PC_WORKER_URL: 'https://worker.example.test/run', INPUT_ENGINE_PC_WORKER_TOKEN: 'test-token' },
+    fetcher: async (url, options) => {
+      assert.equal(url, 'https://worker.example.test/run');
+      assert.equal(options.headers.Authorization, 'Bearer test-token');
+      const job = JSON.parse(options.body);
+      assert.equal(job.scopeKey, 'build:example');
+      assert.equal(job.mode, 'think');
+      assert.equal(job.engine, 'auto');
+      assert.equal(job.hasContext, true);
+      assert.match(job.prompt, /Review the brief/);
+      return Response.json({ result: 'Reviewed' });
+    },
+  });
+  assert.equal(events.find(event => event.type === 'delta').text, 'Reviewed');
+  assert.equal(events.at(-1).meta.node, 'pc');
+  await assert.rejects(runBackend({ text: 'Review', routing: { node: 'cloud' } },
+    () => {}, undefined, { backend: 'codex', env: {} }), /CLOUD_WORKER_TOKEN/);
+});

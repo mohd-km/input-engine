@@ -10,7 +10,7 @@ A zero-dependency, drop-in conversational input engine that mounts onto any web 
 
 Most web apps bolt on a bare text box for AI features. You type a prompt, the page freezes or shows a generic spinner, and you have no idea whether your message was received, whether the agent is still thinking, or how to quote, edit, or retry a turn.
 
-This is a standalone composer and chat server. The examples below show web apps using the same routing and context concepts, including ([Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in)), and two optional messaging clients ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
+This is a standalone composer and chat server. The examples below show web apps using the same routing and context concepts, including [Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in), and two optional messaging clients ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
 
 ## One shared loop across web apps, Telegram, and Discord
 
@@ -195,3 +195,7 @@ Input Engine runs locally on one PC with zero cloud setup. If you want to reach 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Opt-in Cloud and PC workers
+
+Set `INPUT_ENGINE_CLOUD_WORKER_URL` or `INPUT_ENGINE_PC_WORKER_URL` to an [Agent Engine](https://github.com/mohd-km/agent-engine) worker’s private `/run` URL and set the matching `_WORKER_TOKEN` to that worker’s token. Auto node selection still uses the local backend. A selected worker receives the effort mode, selected scope and prompt context. Local slash commands still run before routing. Stop cancels Input Engine’s wait for the worker result. Agent Engine owns execution and may finish that job after the client disconnects.
