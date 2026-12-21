@@ -3,13 +3,16 @@
 
 import {
   DELIVERY_STATES, DEFAULT_LIMITS, buildRequest, createStore, escapeHtml,
-  createCommandRegistry, dispatchRequest, formatBytes, makeId, renderRichText, summarize, validateAttachment,
+  createCommandRegistry, dispatchRequest, formatBytes, formatRoutingLabel, makeId,
+  normalizeRouting, normalizeScopeKey, renderRichText, summarize, validateAttachment,
 } from './core.js';
-import { createDemoAdapter } from './adapters.js';
+import { createDemoAdapter, createLiveEventStream } from './adapters.js';
+import { createLiveVoiceAdapter } from './live-voice-adapter.js';
 import { createVoiceCallback } from './voice-callback.js';
 
-export { createDemoAdapter, createHttpAdapter } from './adapters.js';
-export { createStore, renderRichText, DELIVERY_STATES } from './core.js';
+export { createDemoAdapter, createHttpAdapter, createLiveEventStream } from './adapters.js';
+export { createLiveVoiceAdapter, LIVE_VOICE_PROVIDERS } from './live-voice-adapter.js';
+export { createStore, formatRoutingLabel, normalizeRouting, normalizeScopeKey, renderRichText, DELIVERY_STATES } from './core.js';
 
 const STYLE_ID = 'input-engine-style';
 
@@ -273,12 +276,20 @@ export function mountInputEngine(container, options = {}) {
     models: null,
     efforts: null,
     storageKey: 'input-engine',
+    scopeKey: 'default',
     historyScope: 'viewport',
     theme: 'light',
     accept: 'image/*,.pdf,.txt,.md,.csv,.json,.log,.js,.ts,.py,.html,.css',
     limits: {},
+    routing: null,
+    enableOptionARouting: true,
     getContext: null,
     voiceCallback: null,
+    liveVoice: null,
+    liveEvents: null,
+    liveEventEndpoint: '',
+    onLiveEvent: null,
+    onStop: null,
     onEvent: null,
     onSend: null,
     ...options,
@@ -287,11 +298,13 @@ export function mountInputEngine(container, options = {}) {
   let adapter = opts.adapter || createDemoAdapter();
   let commands = createCommandRegistry(opts.commands);
   const voice = createVoiceCallback(callbackAttempts(doc));
+  const liveVoice = opts.liveVoice || null;
   let voicePending = false;
+  let liveVoiceActive = false;
 
   let storage = null;
   if (opts.storageKey) { try { storage = window.localStorage; } catch { storage = null; } }
-  const store = createStore({ storage, storageKey: opts.storageKey || null });
+  const store = createStore({ storage, storageKey: opts.storageKey || null, scopeKey: opts.scopeKey });
 
   let modes = normalizeOptions(opts.modes);
   let models = normalizeOptions(opts.models);
@@ -300,15 +313,17 @@ export function mountInputEngine(container, options = {}) {
     mode: opts.mode ?? modes[0]?.value ?? null,
     model: opts.model ?? models[0]?.value ?? null,
     effort: opts.effort ?? efforts[0]?.value ?? null,
+    routing: normalizeRouting(opts.routing),
+    scopeKey: normalizeScopeKey(opts.scopeKey),
   };
   let attachments = [];
   let replyTarget = null;
   let editingId = null;
-  let clearArmed = false;
-  let clearTimer = null;
   let flashTimer = null;
   let toastTimer = null;
   let searchQuery = '';
+  let liveStream = null;
+  let confirmResolver = null;
   const controllers = new Map();
 
   const root = doc.createElement('div');
@@ -347,11 +362,29 @@ export function mountInputEngine(container, options = {}) {
         <div class="ie-input-box">
           <label class="ie-sr" for="">Message</label>
           <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
+          <button type="button" class="ie-route-trigger" data-ie="routing-toggle" aria-label="Routing options" aria-expanded="false" hidden>Auto</button>
           <button type="button" class="ie-icon-btn ie-agent-switch" data-ie="switch-agent" aria-label="Switch agent" aria-expanded="false" title="Switch agent" hidden>${ICONS.switchAgent}</button>
         </div>
         <button type="button" class="ie-icon-btn ie-command-toggle" data-ie="commands" aria-label="Slash commands" aria-expanded="false" title="Slash commands" hidden>${ICONS.bolt}</button>
         <button type="button" class="ie-icon-btn" data-ie="voice-callback" aria-label="Live Voice" title="Live Voice" hidden>${ICONS.wave}</button>
         <button type="submit" class="ie-send" aria-label="Send" title="Send">${ICONS.send}</button>
+      </div>
+      <div class="ie-routing-menu" data-ie="routing-menu" role="dialog" aria-label="Option A routing" hidden>
+        <button type="button" class="ie-route-auto" data-ie-route-auto="true" aria-pressed="true">Auto <span>Balanced cloud routing</span></button>
+        <div class="ie-route-group">
+          <span class="ie-route-group-label">Mode</span>
+          <div class="ie-route-pills" role="group" aria-label="Routing mode">
+            <button type="button" class="ie-route-pill" data-ie-route-mode="fast" aria-pressed="false">Fast</button>
+            <button type="button" class="ie-route-pill" data-ie-route-mode="think" aria-pressed="false">Think</button>
+          </div>
+        </div>
+        <div class="ie-route-group">
+          <span class="ie-route-group-label">Node</span>
+          <div class="ie-route-pills" role="group" aria-label="Routing node">
+            <button type="button" class="ie-route-pill" data-ie-route-node="cloud" aria-pressed="false">Cloud</button>
+            <button type="button" class="ie-route-pill" data-ie-route-node="pc" aria-pressed="false">PC</button>
+          </div>
+        </div>
       </div>
       <p class="ie-voice-status" data-ie="voice-status" role="status" hidden></p>
       <div class="ie-toolbar"><div class="ie-tools" role="group" aria-label="Agent settings" hidden></div><span class="ie-hint">Enter to send, Shift+Enter for a new line</span></div>
@@ -361,6 +394,16 @@ export function mountInputEngine(container, options = {}) {
     <div class="ie-history" hidden role="dialog" aria-modal="true" aria-label="Conversation history">
       <div class="ie-history-head"><h2>History</h2><button type="button" class="ie-ghost" data-ie="delete-history">${ICONS.clear}<span>Delete all</span></button><button type="button" class="ie-ghost" data-ie="close-history">${ICONS.close}<span>Close</span></button></div>
       <div class="ie-history-list"></div>
+    </div>
+    <div class="ie-confirm-backdrop" data-ie="confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ie-confirm-title">
+      <div class="ie-confirm-card">
+        <h3 class="ie-confirm-title" id="ie-confirm-title" data-ie="confirm-title">Confirm</h3>
+        <p class="ie-confirm-msg" data-ie="confirm-msg"></p>
+        <div class="ie-confirm-actions">
+          <button type="button" class="ie-ghost" data-ie="confirm-cancel">Cancel</button>
+          <button type="button" class="ie-confirm-ok" data-ie="confirm-ok">Confirm</button>
+        </div>
+      </div>
     </div>`;
   container.innerHTML = '';
   container.appendChild(root);
@@ -377,6 +420,9 @@ export function mountInputEngine(container, options = {}) {
     hint: $('.ie-hint'), file: $('input[type=file]'), history: $('.ie-history'), historyList: $('.ie-history-list'),
     commandToggle: $('.ie-command-toggle'), commandPicker: $('.ie-command-picker'),
     switchAgent: $('[data-ie=switch-agent]'),
+    routingToggle: $('[data-ie=routing-toggle]'), routingMenu: $('[data-ie=routing-menu]'),
+    confirmModal: $('[data-ie=confirm-modal]'), confirmTitle: $('[data-ie=confirm-title]'),
+    confirmMsg: $('[data-ie=confirm-msg]'), confirmOk: $('[data-ie=confirm-ok]'), confirmCancel: $('[data-ie=confirm-cancel]'),
     voice: $('[data-ie=voice-callback]'), voiceStatus: $('[data-ie=voice-status]'),
     clear: $('[data-ie=clear]'), deleteHistory: $('[data-ie=delete-history]'),
   };
@@ -419,11 +465,40 @@ export function mountInputEngine(container, options = {}) {
   }
 
   function syncVoiceButton() {
-    el.voice.hidden = !voice.available(opts.voiceCallback);
-    el.voice.disabled = voicePending || voice.used(opts.voiceCallback);
+    const hasLive = Boolean(liveVoice);
+    const hasCallback = voice.available(opts.voiceCallback);
+    el.voice.hidden = !(hasLive || hasCallback);
+    el.voice.disabled = !hasLive && (voicePending || voice.used(opts.voiceCallback));
+    el.voice.setAttribute('aria-pressed', String(liveVoiceActive));
+    el.voice.dataset.live = liveVoiceActive ? 'true' : 'false';
   }
 
   async function requestVoiceCallback() {
+    if (liveVoice) {
+      if (liveVoiceActive) {
+        await liveVoice.stop();
+        liveVoiceActive = false;
+        el.voiceStatus.hidden = false;
+        el.voiceStatus.textContent = 'Live voice ended.';
+        syncVoiceButton();
+        return;
+      }
+      el.voiceStatus.hidden = false;
+      el.voiceStatus.textContent = 'Connecting live voice...';
+      try {
+        const ctx = await resolveContext(null);
+        const res = await liveVoice.start({ scopeKey: store.getScope(), context: ctx });
+        liveVoiceActive = true;
+        el.voiceStatus.textContent = res.fallbackUsed
+          ? `Live voice active via ${res.provider} (fallback).`
+          : `Live voice active via ${res.provider}.`;
+      } catch (err) {
+        liveVoiceActive = false;
+        el.voiceStatus.textContent = err?.message || 'Could not start live voice.';
+      }
+      syncVoiceButton();
+      return;
+    }
     if (voicePending || !voice.available(opts.voiceCallback) || voice.used(opts.voiceCallback)) return;
     voicePending = true;
     const pending = voice.request(opts.voiceCallback);
@@ -441,6 +516,50 @@ export function mountInputEngine(container, options = {}) {
     }
   }
 
+  function renderRoutingMenu() {
+    if (!el.routingToggle || !el.routingMenu) return;
+    el.routingToggle.hidden = !opts.enableOptionARouting;
+    const label = formatRoutingLabel(settings.routing);
+    el.routingToggle.textContent = label;
+    el.routingToggle.dataset.custom = label !== 'Auto' ? 'true' : 'false';
+    const isAuto = settings.routing.routingMode === 'auto' && settings.routing.routingNode === 'auto';
+    el.routingMenu.querySelector('[data-ie-route-auto]')?.setAttribute('aria-pressed', String(isAuto));
+    el.routingMenu.querySelectorAll('[data-ie-route-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.ieRouteMode === settings.routing.routingMode));
+    });
+    el.routingMenu.querySelectorAll('[data-ie-route-node]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.ieRouteNode === settings.routing.routingNode));
+    });
+  }
+
+  function showRoutingMenu(open) {
+    if (!el.routingMenu || !el.routingToggle) return;
+    el.routingMenu.hidden = !open;
+    el.routingToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function confirmAction({ title = 'Confirm action', message = 'Are you sure?', confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'danger' } = {}) {
+    return new Promise((resolve) => {
+      if (confirmResolver) confirmResolver(false);
+      confirmResolver = resolve;
+      el.confirmTitle.textContent = title;
+      el.confirmMsg.textContent = message;
+      el.confirmOk.textContent = confirmLabel;
+      el.confirmCancel.textContent = cancelLabel;
+      el.confirmOk.dataset.tone = tone;
+      el.confirmModal.hidden = false;
+      el.confirmOk.focus();
+    });
+  }
+
+  function closeConfirm(result) {
+    if (!el.confirmModal) return;
+    el.confirmModal.hidden = true;
+    const fn = confirmResolver;
+    confirmResolver = null;
+    fn?.(Boolean(result));
+  }
+
   function applyChrome() {
     syncVoiceButton();
     el.commandToggle.hidden = !commands.size;
@@ -453,6 +572,7 @@ export function mountInputEngine(container, options = {}) {
     el.textarea.placeholder = opts.placeholder;
     el.textarea.setAttribute('aria-label', opts.placeholder);
     el.file.accept = opts.accept;
+    renderRoutingMenu();
     renderTools();
   }
 
@@ -706,16 +826,19 @@ export function mountInputEngine(container, options = {}) {
   async function run(user) {
     const agent = store.addAgentMessage(user.id);
     const ctrl = new AbortController();
-    controllers.set(user.id, ctrl);
+    let lastRequest = null;
+    controllers.set(user.id, { ctrl, user, agent, getRequest: () => lastRequest });
     ctrl.signal.addEventListener('abort', () => {
       if (store.getMessage(agent.id)?.streaming) {
-        store.applyEvent(user.id, agent.id, { type: 'error', message: 'Stopped before the reply finished.' });
+        store.applyEvent(user.id, agent.id, { type: 'stopped', message: 'Stopped.' });
       }
+      opts.onStop?.({ messageId: user.id, scopeKey: store.getScope(), request: lastRequest });
     }, { once: true });
     try {
       const context = await resolveContext(user);
       if (ctrl.signal.aborted) return;
-      const request = buildRequest(store.getThread(), user, settings, context);
+      const request = buildRequest(store.getThread(), user, { ...settings, scopeKey: store.getScope() }, context);
+      lastRequest = request;
       const emit = (event) => {
         if (ctrl.signal.aborted || !event) return;
         store.applyEvent(user.id, agent.id, event);
@@ -731,7 +854,7 @@ export function mountInputEngine(container, options = {}) {
         store.applyEvent(user.id, agent.id, { type: 'error', message: err?.message || 'Something went wrong' });
       }
     } finally {
-      if (controllers.get(user.id) === ctrl) controllers.delete(user.id);
+      if (controllers.get(user.id)?.ctrl === ctrl) controllers.delete(user.id);
     }
   }
 
@@ -801,20 +924,27 @@ export function mountInputEngine(container, options = {}) {
   }
 
   function stopAll() {
-    for (const ctrl of controllers.values()) ctrl.abort();
-  }
-
-  function disarmClear() {
-    clearArmed = false;
-    el.clear.dataset.armed = 'false';
-    el.clear.querySelector('span').textContent = 'Clear';
+    for (const entry of controllers.values()) entry.ctrl.abort();
   }
 
   function clearConversation() {
     stopAll();
     store.clear();
     resetComposer();
-    disarmClear();
+  }
+
+  function setScope(nextScopeKey) {
+    stopAll();
+    const normalized = normalizeScopeKey(nextScopeKey);
+    settings.scopeKey = normalized;
+    store.setScope(normalized);
+    resetComposer();
+    forceScroll = true;
+    renderAll();
+    if (liveVoice && liveVoiceActive) {
+      resolveContext(null).then((ctx) => liveVoice.switchContext({ scopeKey: normalized, context: ctx }));
+    }
+    return normalized;
   }
 
   function openHistory() {
@@ -825,8 +955,6 @@ export function mountInputEngine(container, options = {}) {
 
   function closeHistory() {
     el.history.hidden = true;
-    el.deleteHistory.dataset.armed = 'false';
-    el.deleteHistory.querySelector('span').textContent = 'Delete all';
   }
 
   // Event wiring
@@ -865,18 +993,41 @@ export function mountInputEngine(container, options = {}) {
     else if (action === 'close-history') closeHistory();
     else if (action === 'stop') stopAll();
     else if (action === 'cancel-context') { if (editingId) el.textarea.value = ''; editingId = null; replyTarget = null; autoGrow(); renderComposerExtras(); }
+    else if (action === 'routing-toggle') { showRoutingMenu(el.routingMenu.hidden); }
+    else if (t.dataset.ieRouteAuto) {
+      settings.routing = normalizeRouting({ routingMode: 'auto', routingNode: 'auto' });
+      renderRoutingMenu();
+      showRoutingMenu(false);
+    } else if (t.dataset.ieRouteMode) {
+      const next = t.dataset.ieRouteMode;
+      settings.routing = normalizeRouting({
+        routingMode: settings.routing.routingMode === next ? 'auto' : next,
+        routingNode: settings.routing.routingNode,
+      });
+      renderRoutingMenu();
+    } else if (t.dataset.ieRouteNode) {
+      const next = t.dataset.ieRouteNode;
+      settings.routing = normalizeRouting({
+        routingMode: settings.routing.routingMode,
+        routingNode: settings.routing.routingNode === next ? 'auto' : next,
+      });
+      renderRoutingMenu();
+    } else if (action === 'confirm-ok') closeConfirm(true);
+    else if (action === 'confirm-cancel') closeConfirm(false);
     else if (action === 'clear') {
-      if (clearArmed) { clearConversation(); return; }
-      clearArmed = true;
-      t.dataset.armed = 'true';
-      t.querySelector('span').textContent = 'Tap again to clear';
-      clearTimeout(clearTimer);
-      clearTimer = setTimeout(disarmClear, 3000);
+      confirmAction({
+        title: 'Clear conversation',
+        message: 'Archive this thread to History and start a fresh conversation?',
+        confirmLabel: 'Clear',
+        cancelLabel: 'Keep',
+      }).then((ok) => { if (ok) clearConversation(); });
     } else if (action === 'delete-history') {
-      if (t.dataset.armed === 'true') { store.deleteHistory(); closeHistory(); return; }
-      t.dataset.armed = 'true';
-      t.querySelector('span').textContent = 'Tap again to delete';
-      setTimeout(() => { t.dataset.armed = 'false'; t.querySelector('span').textContent = 'Delete all'; }, 3000);
+      confirmAction({
+        title: 'Delete all history',
+        message: 'Permanently delete all archived conversations in this scope?',
+        confirmLabel: 'Delete all',
+        cancelLabel: 'Cancel',
+      }).then((ok) => { if (ok) { store.deleteHistory(); closeHistory(); } });
     } else if (t.dataset.ieMode) { settings.mode = t.dataset.ieMode; renderTools(); }
     else if (t.dataset.ieReply) startReply(t.dataset.ieReply);
     else if (t.dataset.ieEdit) startEdit(t.dataset.ieEdit);
@@ -903,6 +1054,9 @@ export function mountInputEngine(container, options = {}) {
     renderStream();
   });
   el.switchAgent.addEventListener('click', () => showAgentSettings(el.tools.hidden));
+  el.voice.addEventListener('pointerdown', () => {
+    if (liveVoice && !liveVoiceActive) liveVoice.prefetch(store.getScope()).catch(() => {});
+  });
   el.voice.addEventListener('click', requestVoiceCallback);
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   el.textarea.addEventListener('input', () => {
@@ -937,7 +1091,12 @@ export function mountInputEngine(container, options = {}) {
   });
   const onKey = (e) => {
     if (e.key !== 'Escape') return;
-    if (!el.commandPicker.hidden) {
+    if (!el.confirmModal.hidden) {
+      closeConfirm(false);
+    } else if (!el.routingMenu.hidden) {
+      showRoutingMenu(false);
+      el.routingToggle.focus();
+    } else if (!el.commandPicker.hidden) {
       const restoreFocus = el.commandPicker.contains(doc.activeElement);
       closeCommands();
       if (restoreFocus) el.commandToggle.focus();
@@ -951,6 +1110,9 @@ export function mountInputEngine(container, options = {}) {
   const dismissCommands = (e) => {
     if (!el.commandPicker.contains(e.target) && e.target !== el.textarea && !el.commandToggle.contains(e.target)) {
       closeCommands();
+    }
+    if (!el.routingMenu.hidden && !el.routingMenu.contains(e.target) && !el.routingToggle.contains(e.target)) {
+      showRoutingMenu(false);
     }
   };
   doc.addEventListener('keydown', onKey);
@@ -995,6 +1157,17 @@ export function mountInputEngine(container, options = {}) {
   renderAll();
   renderComposerExtras();
 
+  if (opts.liveEvents || opts.liveEventEndpoint) {
+    liveStream = opts.liveEvents || createLiveEventStream({
+      endpoint: opts.liveEventEndpoint,
+      onEvent: (ev) => {
+        if (ev?.label && el.presence && !store.isBusy()) el.presence.textContent = String(ev.label);
+        opts.onLiveEvent?.(ev);
+      },
+    });
+    liveStream.connect?.();
+  }
+
   return {
     element: root,
     store,
@@ -1006,13 +1179,25 @@ export function mountInputEngine(container, options = {}) {
     retry,
     stop: stopAll,
     clear: clearConversation,
+    confirm: confirmAction,
+    setScope,
+    getScope: () => store.getScope(),
+    listScopes: () => store.listScopes(),
+    setRouting(nextRouting) {
+      settings.routing = normalizeRouting(nextRouting);
+      renderRoutingMenu();
+      return { ...settings.routing, label: formatRoutingLabel(settings.routing) };
+    },
+    getRouting: () => ({ ...settings.routing, label: formatRoutingLabel(settings.routing) }),
     openHistory,
     closeHistory,
     getState: () => store.getState(),
-    getSettings: () => ({ ...settings }),
+    getSettings: () => ({ ...settings, routing: { ...settings.routing } }),
     setAdapter(next) { adapter = next || createDemoAdapter(); },
     update(next = {}) {
       Object.assign(opts, next);
+      if ('scopeKey' in next) setScope(next.scopeKey);
+      if ('routing' in next) settings.routing = normalizeRouting(next.routing);
       if ('modes' in next) { modes = normalizeOptions(next.modes); settings.mode = next.mode ?? modes[0]?.value ?? null; }
       if ('models' in next) { models = normalizeOptions(next.models); settings.model = next.model ?? models[0]?.value ?? null; }
       if ('efforts' in next) { efforts = normalizeOptions(next.efforts); settings.effort = next.effort ?? efforts[0]?.value ?? null; }
@@ -1024,6 +1209,9 @@ export function mountInputEngine(container, options = {}) {
     },
     destroy() {
       stopAll();
+      liveStream?.close?.();
+      if (liveVoice && liveVoiceActive) liveVoice.stop().catch(() => {});
+      closeConfirm(false);
       doc.removeEventListener('keydown', onKey);
       doc.removeEventListener('pointerdown', dismissCommands);
       doc.removeEventListener('focusin', dismissCommands);

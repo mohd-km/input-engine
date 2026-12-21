@@ -59,6 +59,16 @@ export function createServer({ env = process.env, backend = null, commands = [] 
   const commandRegistry = createCommandRegistry(commands);
   const availableClis = detectAvailableClis();
   const activeBackend = backend || resolveBackend(env, availableClis);
+  const activeControllers = new Map();
+  const sseClients = new Set();
+
+  function broadcastLiveEvent(payload) {
+    const frame = `event: live_event\ndata: ${JSON.stringify({ ts: Date.now(), ...payload })}\n\n`;
+    for (const client of sseClients) {
+      if (!client.writableEnded && !client.destroyed) client.write(frame);
+      else sseClients.delete(client);
+    }
+  }
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -66,6 +76,35 @@ export function createServer({ env = process.env, backend = null, commands = [] 
     if (req.method === 'GET' && url.pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true, backend: activeBackend, availableClis }));
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/live-events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      sseClients.add(res);
+      res.write(`event: live_event\ndata: ${JSON.stringify({ type: 'connected', backend: activeBackend, ts: Date.now() })}\n\n`);
+      req.on('close', () => sseClients.delete(res));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/stop') {
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || '{}'); } catch { /* ignore */ }
+      let stopped = 0;
+      for (const [id, entry] of activeControllers.entries()) {
+        if ((!body.messageId && !body.scopeKey) || id === body.messageId || entry.scopeKey === body.scopeKey) {
+          entry.controller.abort();
+          activeControllers.delete(id);
+          stopped += 1;
+        }
+      }
+      broadcastLiveEvent({ type: 'stopped', stopped, scopeKey: body.scopeKey || null, messageId: body.messageId || null });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, stopped }));
       return;
     }
 
@@ -86,19 +125,31 @@ export function createServer({ env = process.env, backend = null, commands = [] 
       });
 
       const controller = new AbortController();
+      const runKey = body?.messageId || `req_${Date.now()}`;
+      const scopeKey = body?.scopeKey || 'default';
+      activeControllers.set(runKey, { controller, scopeKey });
       res.on('close', () => {
+        activeControllers.delete(runKey);
         if (!res.writableEnded) controller.abort();
       });
 
       const emit = (event) => {
         if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+        if (event.type === 'accepted' || event.type === 'progress' || event.type === 'done' || event.type === 'error') {
+          broadcastLiveEvent({ type: event.type, scopeKey, messageId: runKey, label: event.label || null });
+        }
       };
 
       try {
         await runBackend(body, emit, controller.signal, { env, backend: body?.backend || activeBackend, commandRegistry });
       } catch (err) {
-        emit({ type: 'error', message: err?.message || 'Backend error' });
+        if (controller.signal.aborted) {
+          emit({ type: 'stopped', message: 'Stopped.' });
+        } else {
+          emit({ type: 'error', message: err?.message || 'Backend error' });
+        }
       } finally {
+        activeControllers.delete(runKey);
         if (!res.writableEnded) res.end();
       }
       return;

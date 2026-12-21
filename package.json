@@ -9,6 +9,7 @@
     ".": "./src/input-engine.js",
     "./core": "./src/core.js",
     "./adapters": "./src/adapters.js",
+    "./live-voice": "./src/live-voice-adapter.js",
     "./backends": "./server/backends.js"
   },
   "scripts": {

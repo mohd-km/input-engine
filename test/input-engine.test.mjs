@@ -7,12 +7,16 @@ import {
   createStore,
   dispatchRequest,
   formatBytes,
+  formatRoutingLabel,
   matchCommand,
   memoryStorage,
+  normalizeRouting,
+  normalizeScopeKey,
   renderRichText,
   validateAttachment,
 } from '../src/core.js';
-import { createDemoAdapter, createHttpAdapter } from '../src/adapters.js';
+import { createDemoAdapter, createHttpAdapter, createLiveEventStream } from '../src/adapters.js';
+import { createLiveVoiceAdapter } from '../src/live-voice-adapter.js';
 import { buildPrompt, resolveBackend, runBackend, runDemoBackend } from '../server/backends.js';
 import { createServer } from '../server/index.js';
 
@@ -306,4 +310,159 @@ test('deleteMessage removes a single message and restoreMessage puts it back at 
 
   assert.equal(store.restoreMessage(removed.message, removed.index), true);
   assert.deepEqual(store.getThread().messages.map((m) => m.id), [u1.id, a1.id, u2.id]);
+});
+
+test('Option A routing formats clean trigger labels for Auto, Fast, Think, PC, and Think · PC', () => {
+  assert.equal(formatRoutingLabel(), 'Auto');
+  assert.equal(formatRoutingLabel({ routingMode: 'auto', routingNode: 'auto' }), 'Auto');
+  assert.equal(formatRoutingLabel({ routingMode: 'fast', routingNode: 'auto' }), 'Fast');
+  assert.equal(formatRoutingLabel({ routingMode: 'think', routingNode: 'auto' }), 'Think');
+  assert.equal(formatRoutingLabel({ routingMode: 'auto', routingNode: 'pc' }), 'PC');
+  assert.equal(formatRoutingLabel({ routingMode: 'think', routingNode: 'pc' }), 'Think · PC');
+  assert.equal(formatRoutingLabel({ routingMode: 'fast', routingNode: 'pc' }), 'Fast · PC');
+  assert.deepEqual(normalizeRouting({ mode: 'INVALID', node: 'UNKNOWN' }), { routingMode: 'auto', routingNode: 'auto' });
+});
+
+test('createStore isolates chats per scopeKey and persists each scope independently', () => {
+  const storage = memoryStorage();
+  const store = createStore({ storage, storageKey: 'scoped-test', scopeKey: 'project:alpha' });
+  store.addUserMessage({ text: 'Alpha message' });
+  assert.equal(store.getScope(), 'project:alpha');
+  assert.equal(store.getThread().messages.length, 1);
+
+  store.setScope('project:beta');
+  assert.equal(store.getScope(), 'project:beta');
+  assert.equal(store.getThread().messages.length, 0);
+  const betaUser = store.addUserMessage({ text: 'Beta message', routing: { routingMode: 'think', routingNode: 'pc' } });
+  const req = buildRequest(store.getThread(), betaUser, { scopeKey: store.getScope() }, { surface: 'build' });
+  assert.equal(req.scopeKey, 'project:beta');
+  assert.equal(req.routingLabel, 'Think · PC');
+
+  store.setScope('project:alpha');
+  assert.equal(store.getThread().messages[0].text, 'Alpha message');
+  assert.deepEqual(store.listScopes().sort(), ['project:alpha', 'project:beta']);
+  assert.equal(normalizeScopeKey('  '), 'default');
+});
+
+test('applyEvent handles universal stopped state cleanly without dropping partial text', () => {
+  const store = createStore({ storage: memoryStorage(), storageKey: 'stop-test' });
+  const u = store.addUserMessage({ text: 'Long analysis' });
+  const a = store.addAgentMessage(u.id);
+  store.applyEvent(u.id, a.id, { type: 'delta', text: 'Partial answer' });
+  store.applyEvent(u.id, a.id, { type: 'stopped', message: 'Stopped.' });
+
+  assert.equal(store.getMessage(u.id).status, 'delivered');
+  assert.equal(store.getMessage(a.id).streaming, false);
+  assert.equal(store.getMessage(a.id).stopped, true);
+  assert.equal(store.getMessage(a.id).text, 'Partial answer');
+});
+
+test('createLiveEventStream subscribes to SSE live_event frames and closes cleanly', () => {
+  const received = [];
+  const statuses = [];
+  let capturedInstance = null;
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      this.closed = false;
+      capturedInstance = this;
+    }
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    emit(type, data) { this.listeners.get(type)?.({ data }); }
+    close() { this.closed = true; }
+  }
+
+  const stream = createLiveEventStream({
+    endpoint: '/api/live-events',
+    EventSourceImpl: FakeEventSource,
+    onEvent: (ev) => received.push(ev),
+    onStatus: (st) => statuses.push(st),
+  });
+  assert.equal(stream.connect(), true);
+  capturedInstance.onopen();
+  capturedInstance.emit('live_event', JSON.stringify({ type: 'progress', label: 'Running check' }));
+  assert.equal(stream.getStatus(), 'open');
+  assert.equal(received.length, 1);
+  assert.equal(received[0].label, 'Running check');
+
+  stream.close();
+  assert.equal(capturedInstance.closed, true);
+  assert.equal(stream.getStatus(), 'closed');
+  assert.ok(statuses.includes('open'));
+});
+
+test('HTTP server exposes /api/live-events SSE and /api/stop endpoint', async () => {
+  const server = createServer({ backend: 'demo' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const stopRes = await fetch(`${baseUrl}/api/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scopeKey: 'project:alpha' }),
+    });
+    assert.equal(stopRes.status, 200);
+    const stopJson = await stopRes.json();
+    assert.equal(stopJson.ok, true);
+    assert.equal(stopJson.stopped, 0);
+
+    const sseCtrl = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/live-events`, { signal: sseCtrl.signal });
+    assert.equal(sseRes.status, 200);
+    assert.match(sseRes.headers.get('content-type') || '', /text\/event-stream/);
+    const reader = sseRes.body.getReader();
+    const first = await reader.read();
+    const text = new TextDecoder().decode(first.value);
+    assert.match(text, /event: live_event/);
+    assert.match(text, /"type":"connected"/);
+    sseCtrl.abort();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('createLiveVoiceAdapter connects Gemini Live primary and falls back to ElevenLabs cleanly', async () => {
+  const transitions = [];
+  const adapter = createLiveVoiceAdapter({
+    primary: 'gemini-live',
+    fallback: 'elevenlabs',
+    getContext: (scopeKey) => ({ scopeKey, app: 'memory-hub' }),
+    onStateChange: (st) => transitions.push(`${st.status}:${st.provider || 'none'}`),
+    providers: {
+      'gemini-live': {
+        async prefetch({ scopeKey }) { return { token: 'ephemeral-1', scopeKey }; },
+        async connect() { throw new Error('Gemini Live WebSocket unavailable'); },
+      },
+      elevenlabs: {
+        async connect({ scopeKey, context }) {
+          return {
+            scopeKey,
+            context,
+            updated: null,
+            async updateContext(next) { this.updated = next; },
+            async disconnect() {},
+          };
+        },
+      },
+    },
+  });
+
+  const prefetched = await adapter.prefetch('project:hub');
+  assert.equal(prefetched.token, 'ephemeral-1');
+
+  const started = await adapter.start({ scopeKey: 'project:hub' });
+  assert.equal(started.provider, 'elevenlabs');
+  assert.equal(started.fallbackUsed, true);
+  assert.match(started.fallbackReason, /unavailable/);
+  assert.equal(adapter.isLive(), true);
+
+  const switched = await adapter.switchContext({ scopeKey: 'project:research', mode: 'think' });
+  assert.equal(switched.scopeKey, 'project:research');
+  assert.equal(switched.mode, 'think');
+
+  await adapter.stop();
+  assert.equal(adapter.isLive(), false);
+  assert.ok(transitions.includes('live:elevenlabs'));
+  assert.ok(transitions.includes('ended:none'));
 });

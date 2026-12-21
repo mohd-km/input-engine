@@ -1,6 +1,31 @@
 // Input Engine core: framework-free state for a chat-style agent composer.
 // No DOM access here, so everything in this file runs (and is tested) in Node.
 
+export const ROUTING_MODES = Object.freeze(['auto', 'fast', 'think']);
+export const ROUTING_NODES = Object.freeze(['auto', 'cloud', 'pc']);
+
+export function normalizeRouting(routing = {}) {
+  const modeRaw = String(routing?.routingMode ?? routing?.mode ?? 'auto').trim().toLowerCase();
+  const nodeRaw = String(routing?.routingNode ?? routing?.node ?? 'auto').trim().toLowerCase();
+  const routingMode = ROUTING_MODES.includes(modeRaw) ? modeRaw : 'auto';
+  const routingNode = ROUTING_NODES.includes(nodeRaw) ? nodeRaw : 'auto';
+  return { routingMode, routingNode };
+}
+
+export function formatRoutingLabel(routing = {}) {
+  const { routingMode, routingNode } = normalizeRouting(routing);
+  const modeLabel = routingMode === 'fast' ? 'Fast' : routingMode === 'think' ? 'Think' : '';
+  const nodeLabel = routingNode === 'pc' ? 'PC' : routingNode === 'cloud' ? 'Cloud' : '';
+  if (!modeLabel && !nodeLabel) return 'Auto';
+  if (modeLabel && nodeLabel) return `${modeLabel} · ${nodeLabel}`;
+  return modeLabel || nodeLabel;
+}
+
+export function normalizeScopeKey(scopeKey) {
+  const clean = String(scopeKey ?? '').trim();
+  return clean || 'default';
+}
+
 export const DELIVERY_STATES = Object.freeze({
   sent: { label: 'Sent', icon: 'M3 8.5 6.5 12 13 5' },
   processing: { label: 'Processing', icon: 'M8 4.5V8l2.5 1.5 M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0' },
@@ -143,8 +168,11 @@ export function buildRequest(thread, userMessage, settings = {}, context = null)
     if (m.text) history.push({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text });
   }
   const normalizedContext = context && typeof context === 'object' ? clone(context) : null;
+  const routing = normalizeRouting(userMessage.routing || settings.routing);
+  const scopeKey = normalizeScopeKey(userMessage.scopeKey ?? settings.scopeKey ?? thread.scopeKey);
   return {
     threadId: thread.id,
+    scopeKey,
     messageId: userMessage.id,
     text: userMessage.text,
     attachments: (userMessage.attachments || []).map((a) => ({ ...a })),
@@ -152,34 +180,55 @@ export function buildRequest(thread, userMessage, settings = {}, context = null)
     mode: userMessage.mode ?? settings.mode ?? null,
     model: userMessage.model ?? settings.model ?? null,
     effort: userMessage.effort ?? settings.effort ?? null,
+    routing,
+    routingLabel: formatRoutingLabel(routing),
     context: normalizedContext,
     history,
   };
 }
 
-export function createStore({ storage = null, storageKey = 'input-engine', now = () => Date.now(), maxThreads = 30 } = {}) {
-  let state = { current: newThread(now), archive: [] };
+export function createStore({ storage = null, storageKey = 'input-engine', scopeKey = 'default', now = () => Date.now(), maxThreads = 30 } = {}) {
+  let activeScope = normalizeScopeKey(scopeKey);
+  const scopes = new Map();
   const listeners = new Set();
 
-  if (storage && storageKey) {
-    try {
-      const saved = JSON.parse(storage.getItem(storageKey) || 'null');
-      if (saved && saved.current && Array.isArray(saved.current.messages)) {
-        // Anything that was mid-flight when the page closed did not finish.
-        for (const m of saved.current.messages) {
-          if (m.role === 'user' && (m.status === 'sent' || m.status === 'processing')) m.status = 'failed';
-          if (m.role === 'agent' && m.streaming) { m.streaming = false; m.error = m.error || 'Interrupted'; }
-        }
-        state = { current: saved.current, archive: Array.isArray(saved.archive) ? saved.archive : [] };
-      }
-    } catch { /* corrupted storage: start clean */ }
+  function scopeStorageKey(scope) {
+    if (!storageKey) return null;
+    return scope === 'default' ? storageKey : `${storageKey}::${scope}`;
   }
 
+  function loadScope(scope) {
+    const normalized = normalizeScopeKey(scope);
+    if (scopes.has(normalized)) return scopes.get(normalized);
+    let loaded = { current: { ...newThread(now), scopeKey: normalized }, archive: [] };
+    const key = scopeStorageKey(normalized);
+    if (storage && key) {
+      try {
+        const saved = JSON.parse(storage.getItem(key) || 'null');
+        if (saved && saved.current && Array.isArray(saved.current.messages)) {
+          for (const m of saved.current.messages) {
+            if (m.role === 'user' && (m.status === 'sent' || m.status === 'processing')) m.status = 'failed';
+            if (m.role === 'agent' && m.streaming) { m.streaming = false; m.error = m.error || 'Interrupted'; }
+          }
+          loaded = {
+            current: { ...saved.current, scopeKey: normalized },
+            archive: Array.isArray(saved.archive) ? saved.archive : [],
+          };
+        }
+      } catch { /* corrupted storage: start clean */ }
+    }
+    scopes.set(normalized, loaded);
+    return loaded;
+  }
+
+  let state = loadScope(activeScope);
+
   function persist() {
-    if (!storage || !storageKey) return;
+    const key = scopeStorageKey(activeScope);
+    if (!storage || !key) return;
     try {
-      const strip = (t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, attachments: (m.attachments || []).map(({ dataUrl, ...rest }) => (String(dataUrl || '').length < 200000 ? { dataUrl, ...rest } : rest)) })) });
-      storage.setItem(storageKey, JSON.stringify({ current: strip(state.current), archive: state.archive.map(strip) }));
+      const strip = (t) => ({ ...t, scopeKey: activeScope, messages: t.messages.map((m) => ({ ...m, attachments: (m.attachments || []).map(({ dataUrl, ...rest }) => (String(dataUrl || '').length < 200000 ? { dataUrl, ...rest } : rest)) })) });
+      storage.setItem(key, JSON.stringify({ current: strip(state.current), archive: state.archive.map(strip) }));
     } catch { /* quota: keep running in memory */ }
   }
 
@@ -195,14 +244,26 @@ export function createStore({ storage = null, storageKey = 'input-engine', now =
   return {
     getState: () => state,
     getThread: () => state.current,
+    getScope: () => activeScope,
+    listScopes: () => [...scopes.keys()],
+    setScope(nextScopeKey) {
+      const normalized = normalizeScopeKey(nextScopeKey);
+      if (normalized === activeScope) return state;
+      persist();
+      activeScope = normalized;
+      state = loadScope(activeScope);
+      for (const fn of listeners) fn(state, { type: 'scope', scopeKey: activeScope });
+      return state;
+    },
     getMessage: find,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
-    addUserMessage({ text = '', attachments = [], replyTo = null, mode = null, model = null, effort = null } = {}) {
+    addUserMessage({ text = '', attachments = [], replyTo = null, mode = null, model = null, effort = null, routing = null } = {}) {
       const message = {
         id: makeId('u'), role: 'user', text: String(text).slice(0, DEFAULT_LIMITS.maxTextLength),
         attachments: clone(attachments) || [], replyTo: replyTo ? clone(replyTo) : null,
-        mode, model, effort, status: 'sent', createdAt: now(), edited: false,
+        mode, model, effort, routing: normalizeRouting(routing), scopeKey: activeScope,
+        status: 'sent', createdAt: now(), edited: false,
       };
       state.current.messages.push(message);
       emit();
@@ -245,6 +306,15 @@ export function createStore({ storage = null, storageKey = 'input-engine', now =
             agent.streaming = false;
             agent.progress = null;
             agent.meta = event.meta ? clone(event.meta) : agent.meta;
+          }
+          break;
+        case 'stopped':
+          user.status = 'delivered';
+          if (agent) {
+            agent.streaming = false;
+            agent.progress = null;
+            agent.stopped = true;
+            if (!agent.text) agent.text = String(event.message || 'Stopped.');
           }
           break;
         case 'error':
