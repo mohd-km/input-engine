@@ -14,10 +14,12 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 function defaultReply(request) {
   const files = request.attachments?.length ? ` I can see ${request.attachments.length} attached file${request.attachments.length > 1 ? 's' : ''}: ${request.attachments.map((a) => a.name).join(', ')}.` : '';
   const quote = request.replyTo ? ` You are replying to: "${String(request.replyTo.text).slice(0, 60)}".` : '';
+  const route = request.routingLabel && request.routingLabel !== 'Auto' ? ` Route: **${request.routingLabel}**.` : '';
   const mode = request.mode ? ` Mode: **${request.mode}**.` : '';
+  const scope = request.scopeKey && request.scopeKey !== 'default' ? ` Scope: \`${request.scopeKey}\`.` : '';
   const ctxKeys = request.context && typeof request.context === 'object' ? Object.keys(request.context) : [];
   const ctxNote = ctxKeys.length ? ` Attached app context (${ctxKeys.join(', ')}).` : '';
-  return `This is the local demo adapter, so nothing left your browser.${mode}${ctxNote}${quote}${files}\n\nYou said: ${request.text || '(no text)'}`;
+  return `This is the local demo adapter, so nothing left your browser.${route}${mode}${scope}${ctxNote}${quote}${files}\n\nYou said: ${request.text || '(no text)'}`;
 }
 
 // Simulated agent. Useful for demos, tests and building your UI before wiring a backend.
@@ -94,5 +96,72 @@ export function createHttpAdapter({ endpoint = '/api/chat', headers = {}, fetchI
       }
       if (!finished) emit({ type: 'done' });
     },
+  };
+}
+
+// SSE live_event stream hook for real-time server/worker progress updates.
+export function createLiveEventStream({
+  endpoint = '/api/live-events',
+  EventSourceImpl = (typeof EventSource !== 'undefined' ? EventSource : null),
+  onEvent = null,
+  onStatus = null,
+  reconnectMs = 2000,
+} = {}) {
+  let source = null;
+  let closed = false;
+  let reconnectTimer = null;
+  let status = 'idle';
+  const recent = [];
+
+  function setStatus(next) {
+    status = next;
+    onStatus?.(next);
+  }
+
+  function handleMessage(rawEvent) {
+    const raw = typeof rawEvent === 'string' ? rawEvent : rawEvent?.data;
+    if (!raw) return;
+    let payload;
+    try { payload = JSON.parse(raw); } catch { payload = { type: 'live_event', message: String(raw) }; }
+    recent.push(payload);
+    if (recent.length > 50) recent.shift();
+    onEvent?.(payload);
+  }
+
+  function connect() {
+    if (closed || !EventSourceImpl) return false;
+    setStatus('connecting');
+    source = new EventSourceImpl(endpoint);
+    source.onopen = () => setStatus('open');
+    source.addEventListener?.('live_event', handleMessage);
+    source.onmessage = handleMessage;
+    source.onerror = () => {
+      if (closed) return;
+      try { source?.close?.(); } catch { /* ignore */ }
+      source = null;
+      setStatus('reconnecting');
+      if (reconnectMs > 0) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, reconnectMs);
+      }
+    };
+    return true;
+  }
+
+  function close() {
+    closed = true;
+    clearTimeout(reconnectTimer);
+    if (source) {
+      try { source.close?.(); } catch { /* ignore */ }
+      source = null;
+    }
+    setStatus('closed');
+  }
+
+  return {
+    connect,
+    close,
+    getStatus: () => status,
+    getRecent: () => [...recent],
   };
 }

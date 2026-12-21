@@ -33,15 +33,18 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 
 ## What it ships with
 
+- **Option A routing UX:** Clean `Auto` default at the top plus 2-tap opt-in `Mode` (`Fast` | `Think`) and `Node` (`Cloud` | `PC`), showing concise trigger labels (`Auto`, `Fast`, `Think`, `PC`, `Think · PC`).
+- **First-class `scopeKey` chat isolation:** Every project, document, or person gets an isolated thread and history via `scopeKey` (`setScope(scopeKey)`), persisted separately and sent in every request payload.
+- **Universal in-flight Stop/abort hook:** Cancel any streaming turn from the progress bar or via `engine.stop()` / `POST /api/stop`, preserving partial output cleanly and triggering `onStop`.
+- **SSE `live_event` stream hook:** Plug in `createLiveEventStream({ endpoint: '/api/live-events' })` or `liveEventEndpoint` to stream real-time worker/server status updates into the composer presence bar.
+- **Custom in-app confirmation modals:** Accessible in-app `role="dialog"` confirmations for Clear and Delete All History (zero native `window.confirm` or `window.alert` dialogs), plus `engine.confirm(...)`.
+- **Provider-agnostic live-voice adapter:** `createLiveVoiceAdapter` supports Gemini Live primary with automatic ElevenLabs fallback, `pointerdown` scope-keyed prefetch, and mid-call context switching.
 - **1-on-1 DM identity & presence:** Circular agent avatar with live status indicator in the header, speaker-grouped bubbles with circular agent and user avatars, and automatic date dividers (`Today`, `Yesterday`).
 - **Deterministic slash commands**: Run common actions against app state and see a 0-token reply in the conversation.
 - **Zero-jank streaming & delivery ticks:** In-place DOM patching during token deltas (no full-list flicker), sticky-bottom scroll with a floating jump-to-latest button, and clear sent, processing, delivered, and failed ticks.
 - **Pluggable `getContext()` hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch.
-- **Individual message delete with 5-second Undo, in-chat search, History drawer, and two-tap Clear:** Delete single messages or replies with instant Undo, filter loaded messages at 0ms, browse archived threads, or tap Clear twice to start fresh.
-- **Haptic slide-to-reply & clickable quote jump:** Swipe right on any bubble (with subtle mobile haptic feedback) or click Reply to quote it; tap any quote bar to jump back to and highlight the original message.
-- **Edit sent message, one-tap Copy, and Retry:** Revise an earlier prompt to re-run from that point, copy any message or reply in one tap, or retry a failed turn.
-- **File and image attachments:** Attach files through the `+` button, clipboard paste, or drag and drop, with client-side size and count validation.
-- **Optional mode pill and model/effort selector:** Add app-specific toggles such as `Ask | Modify`, model pickers, and effort selectors in one config object.
+- **Individual message delete with 5-second Undo, in-chat search, and History drawer:** Delete single messages or replies with instant Undo, filter loaded messages at 0ms, and browse archived threads per scope.
+- **Haptic slide-to-reply, clickable quote jump, Edit, Copy, Retry, and file attachments:** Full messaging ergonomics out of the box with zero runtime dependencies.
 - **Pluggable backends:** Works out of the box with local coding CLIs (`claude`, `codex`, `gemini`, `agy`), standard LLM API keys (OpenAI, Anthropic, Gemini), or a browser-only simulated demo adapter.
 
 ## Architecture
@@ -85,13 +88,25 @@ Import `mountInputEngine` directly as an ES module, attach it to any container e
 ```html
 <div id="agent-chat" style="height: 600px;"></div>
 <script type="module">
-  import { mountInputEngine, createHttpAdapter } from './src/input-engine.js';
+  import { mountInputEngine, createHttpAdapter, createLiveVoiceAdapter } from './src/input-engine.js';
 
-  mountInputEngine(document.getElementById('agent-chat'), {
+  const engine = mountInputEngine(document.getElementById('agent-chat'), {
     title: 'Research Desk',
-    modes: ['Ask', 'Synthesize'],
-    models: ['auto', 'claude', 'codex', 'gemini'],
-    efforts: ['Fast', 'Balanced', 'Deep'],
+    scopeKey: 'report:battery-thermal',
+    enableOptionARouting: true,
+    liveEventEndpoint: '/api/live-events',
+    liveVoice: createLiveVoiceAdapter({
+      primary: 'gemini-live',
+      fallback: 'elevenlabs',
+      getContext: (scopeKey) => ({ scopeKey, surface: 'research-desk' }),
+    }),
+    onStop: ({ messageId, scopeKey }) => {
+      fetch('/api/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId, scopeKey }),
+      }).catch(() => {});
+    },
     getContext: () => ({
       surface: 'research-desk',
       activeReport: 'LFP vs NMC Thermal Aging',
@@ -105,6 +120,9 @@ Import `mountInputEngine` directly as an ES module, attach it to any container e
     }],
     adapter: createHttpAdapter({ endpoint: '/api/chat' }),
   });
+
+  // Switch isolated chat scope when the user opens another document or project:
+  // engine.setScope('project:memory-hub');
 </script>
 ```
 
@@ -156,29 +174,20 @@ With `npm run demo`, try `/status` and `/wordcount local commands` in the browse
 
 Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone, Telegram bot, Discord bot, or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or an HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
 
-## Ecosystem
+## Interconnections across the ecosystem
 
-[Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
+[Digital Brain Architecture](https://brain.mohammed-km.in/) maps how every standalone tool plugs into the same input and context loop. Every repo runs independently on a single machine, and you can connect any subset by pointing `createHttpAdapter({ endpoint })`, `liveEventEndpoint`, `scopeKey`, and `liveVoice` at your chosen sibling tools:
 
-In the connected system, one tap on the Three-Bar Pulse button in [Input Engine](https://input.mohammed-km.in/) morphs in-place into the [Live Voice Assistant](https://talk.mohammed-km.in/) liquid-silver WebRTC orb with active app context preloaded, while [Call Agent](https://call.mohammed-km.in/) handles three-lane PSTN phone calls with unified call + WhatsApp contact memory.
-
-[Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
-
-Each open-source edition runs independently.
-
-Input Engine is part of a set of standalone open-source tools released alongside their interactive showcases:
-
-| Tool | Interactive Showcase | Source |
-|---|---|---|
-| Input Engine | [input.mohammed-km.in](https://input.mohammed-km.in) | [mohd-km/input-engine](https://github.com/mohd-km/input-engine) |
-| Memory Hub | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
-| Research Desk | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
-| Build Pipeline | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
-| People Network | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
-| Health Companion | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
-| Personal Finance Tracker | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
-| Telegram Agent | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) | [mohd-km/telegram-agent](https://github.com/mohd-km/telegram-agent) |
-| Discord Agent Desk | [discord.mohammed-km.in](https://discord.mohammed-km.in) | [mohd-km/discord-agent](https://github.com/mohd-km/discord-agent) |
+| Connected Tool | How It Connects with Input Engine | Interactive Showcase | Source |
+|---|---|---|---|
+| **Memory Hub** | Mounts Input Engine with per-project `scopeKey`, subscribes to SSE `live_event` ring updates, and shares Stop/abort control | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
+| **Research Desk** | Passes active report, open section, and cited sources via `getContext()` with isolated per-report `scopeKey` threads | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
+| **Build Pipeline** | Uses Option A routing (`Auto` / `Fast` / `Think` / `PC` / `Think · PC`) to route code diffs to Cloud or PC workers | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
+| **People Network** | Scopes threads per pinned Personal workspace or campaign card (`scopeKey`) with Option A routing and custom modals | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
+| **Personal Finance Tracker** | Attaches active month budget, spend totals, and category focus via `getContext()` with zero-token `/budget` commands | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
+| **Health Companion** | Attaches daily workout, sleep, and recovery metrics via `getContext()` for fast logging and trend queries | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
+| **Live Voice Assistant** | One tap on the Three-Bar Pulse button hands off active `scopeKey` context into Gemini Live primary with ElevenLabs fallback | [talk.mohammed-km.in](https://talk.mohammed-km.in) | [mohd-km/live-voice-assistant](https://github.com/mohd-km/live-voice-assistant) |
+| **Discord Agent Desk** | Uses the same request/scope contract across command room and department channels | [discord.mohammed-km.in](https://discord.mohammed-km.in) | [mohd-km/discord-agent](https://github.com/mohd-km/discord-agent) |
 
 ## License
 
