@@ -2,6 +2,7 @@
 // Run with `npm run demo` or `node server/index.js`.
 
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +60,7 @@ export function createServer({ env = process.env, backend = null, commands = [] 
   const commandRegistry = createCommandRegistry(commands);
   const availableClis = detectAvailableClis();
   const activeBackend = backend || resolveBackend(env, availableClis);
+  const apiToken = env.INPUT_ENGINE_API_TOKEN ? Buffer.from(`Bearer ${env.INPUT_ENGINE_API_TOKEN}`) : null;
   const activeControllers = new Map();
   const sseClients = new Set();
 
@@ -72,6 +74,15 @@ export function createServer({ env = process.env, backend = null, commands = [] 
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+    if (apiToken && url.pathname.startsWith('/api/')) {
+      const authorization = Buffer.from(req.headers.authorization || '');
+      if (authorization.length !== apiToken.length || !timingSafeEqual(authorization, apiToken)) {
+        res.writeHead(401, { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' });
+        res.end(JSON.stringify({ error: 'Authorization required' }));
+        return;
+      }
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -96,7 +107,7 @@ export function createServer({ env = process.env, backend = null, commands = [] 
       try { body = JSON.parse((await readBody(req)) || '{}'); } catch { /* ignore */ }
       let stopped = 0;
       for (const [id, entry] of activeControllers.entries()) {
-        if ((!body.messageId && !body.scopeKey) || id === body.messageId || entry.scopeKey === body.scopeKey) {
+        if ((!body.messageId || id === body.messageId) && (!body.scopeKey || entry.scopeKey === body.scopeKey)) {
           entry.controller.abort();
           activeControllers.delete(id);
           stopped += 1;

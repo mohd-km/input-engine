@@ -10,11 +10,13 @@ A zero-dependency, drop-in conversational input engine that mounts onto any web 
 
 Most web apps bolt on a bare text box for AI features. You type a prompt, the page freezes or shows a generic spinner, and you have no idea whether your message was received, whether the agent is still thinking, or how to quote, edit, or retry a turn.
 
-This repository is the standalone open-source edition adapted from the shared input engine Mohammed KM uses daily across 6 connected web apps ([Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in)) alongside 2 messaging channels ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
+This is a standalone composer and chat server. The examples below show web apps using the same routing and context concepts, including ([Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in)), and two optional messaging clients ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
 
 ## One shared loop across web apps, Telegram, and Discord
 
-Every web app mounts the exact same `mountInputEngine` composer, while Telegram and Discord bots plug into the exact same request contract and context loop. In Discord, the command room and department channels give each conversation the right scope. Whether you send a message from a web dashboard, reply to a Telegram turn, or post in Discord, the agent receives the same structured payload and feels like messaging one teammate.
+Web apps can mount `mountInputEngine`. Telegram Agent and Discord Agent can opt into the same NDJSON chat endpoint by setting `LLM_PROVIDER=input-engine` or `AGENT_RUNNER=input-engine`, respectively. Set `INPUT_ENGINE_URL` (for example `http://127.0.0.1:4310/api/chat`) on each bot. For server-side calls that require authentication, set `INPUT_ENGINE_API_TOKEN` on the server and bots. Serve remote calls over a private HTTPS endpoint.
+
+Discord sends one scope per department or project room. Telegram sends a chat scope and includes only explicitly referenced prior turns. Each client owns its history. Sharing an endpoint shares the backend and run events. An app that needs a common transcript must integrate its own shared store.
 
 ## Per-app context aggregation (`getContext`)
 
@@ -180,14 +182,15 @@ Input Engine runs locally on one PC with zero cloud setup. If you want to reach 
 
 | Connected Tool | How It Connects with Input Engine | Interactive Showcase | Source |
 |---|---|---|---|
-| **Memory Hub** | Mounts Input Engine with per-project `scopeKey`, subscribes to SSE `live_event` ring updates, and shares Stop/abort control | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
-| **Research Desk** | Passes active report, open section, and cited sources via `getContext()` with isolated per-report `scopeKey` threads | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
+| **Memory Hub** | Implements scoped chat, live events and Stop through its own app server | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
+| **Research Desk** | Implements report-specific Ask and Modify threads in its own app server | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
 | **Build Pipeline** | Uses Option A routing (`Auto` / `Fast` / `Think` / `PC` / `Think · PC`) to route code diffs to Cloud or PC workers | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
-| **People Network** | Scopes threads per pinned Personal workspace or campaign card (`scopeKey`) with Option A routing and custom modals | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
+| **People Network** | Implements separate Personal and project chats with Option A routing | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
 | **Personal Finance Tracker** | Attaches active month budget, spend totals, and category focus via `getContext()` with zero-token `/budget` commands | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
-| **Health Companion** | Attaches daily workout, sleep, and recovery metrics via `getContext()` for fast logging and trend queries | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
+| **Health Companion** | Uses an embedded composer with an app-specific health chat endpoint | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
 | **Live Voice Assistant** | One tap on the Three-Bar Pulse button hands off active `scopeKey` context into Gemini Live primary with ElevenLabs fallback | [talk.mohammed-km.in](https://talk.mohammed-km.in) | [mohd-km/live-voice-assistant](https://github.com/mohd-km/live-voice-assistant) |
-| **Discord Agent Desk** | Uses the same request/scope contract across command room and department channels | [discord.mohammed-km.in](https://discord.mohammed-km.in) | [mohd-km/discord-agent](https://github.com/mohd-km/discord-agent) |
+| **Telegram Agent** | Optional NDJSON runner with reply context and cancellation | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) | [mohd-km/telegram-agent](https://github.com/mohd-km/telegram-agent) |
+| **Discord Agent Desk** | Optional NDJSON runner with scoped department and project turns | [discord.mohammed-km.in](https://discord.mohammed-km.in) | [mohd-km/discord-agent](https://github.com/mohd-km/discord-agent) |
 
 ## License
 
