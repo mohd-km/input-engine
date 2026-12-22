@@ -13,6 +13,14 @@ import { createVoiceCallback } from './voice-callback.js';
 export { createDemoAdapter, createHttpAdapter, createLiveEventStream } from './adapters.js';
 export { createLiveVoiceAdapter, LIVE_VOICE_PROVIDERS } from './live-voice-adapter.js';
 export { createStore, formatRoutingLabel, normalizeRouting, normalizeScopeKey, renderRichText, DELIVERY_STATES } from './core.js';
+export {
+  MAX_MEETING_VOCAB_TERMS, PREREAD_HEADING, COMMON_WORD_COLLISIONS, DEFAULT_PERSONAL_OS_SNIPPETS,
+  buildDictionaryExport, mineDictationCorrections, exportPersonalOsSnippets,
+  updateMeetingVocab, extractCommitments, enrichAndSyncMeeting,
+  buildDeterministicPreMeetingBrief, runPreMeetingDossiers,
+  matchWisprQuery, formatWisprSpokenAnswer, runFastWisprLookup, createWisprSlashCommands,
+} from './wispr-flow.js';
+export { DEFAULT_COUNCIL_CITIZENS, normalizeCitizenId, createCouncilHook } from './council-hook.js';
 
 const STYLE_ID = 'input-engine-style';
 
@@ -284,6 +292,7 @@ export function mountInputEngine(container, options = {}) {
     routing: null,
     enableOptionARouting: true,
     getContext: null,
+    council: null,
     voiceCallback: null,
     liveVoice: null,
     liveEvents: null,
@@ -812,15 +821,28 @@ export function mountInputEngine(container, options = {}) {
   store.subscribe(renderAll);
 
   async function resolveContext(user) {
-    if (!opts.getContext) return null;
-    try {
-      const value = typeof opts.getContext === 'function'
-        ? await opts.getContext({ thread: store.getThread(), message: user, settings: { ...settings } })
-        : opts.getContext;
-      return value && typeof value === 'object' ? value : null;
-    } catch {
-      return null;
+    let base = null;
+    if (opts.getContext) {
+      try {
+        const value = typeof opts.getContext === 'function'
+          ? await opts.getContext({ thread: store.getThread(), message: user, settings: { ...settings } })
+          : opts.getContext;
+        if (value && typeof value === 'object') base = value;
+      } catch {
+        base = null;
+      }
     }
+    if (opts.council && typeof opts.council.getContext === 'function') {
+      try {
+        const councilCtx = opts.council.getContext();
+        if (councilCtx && typeof councilCtx === 'object') {
+          base = base ? { ...base, council: base.council || councilCtx } : { council: councilCtx };
+        }
+      } catch {
+        // ignore failing council hook
+      }
+    }
+    return base;
   }
 
   async function run(user) {
@@ -1183,6 +1205,7 @@ export function mountInputEngine(container, options = {}) {
     setScope,
     getScope: () => store.getScope(),
     listScopes: () => store.listScopes(),
+    getCouncil: () => opts.council || null,
     setRouting(nextRouting) {
       settings.routing = normalizeRouting(nextRouting);
       renderRoutingMenu();
