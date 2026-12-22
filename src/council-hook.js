@@ -9,7 +9,7 @@ export const DEFAULT_COUNCIL_CITIZENS = Object.freeze([
     name: 'Orchestrator',
     role: 'Synthesis & priority guard',
     accent: '#b45309',
-    worldview: 'Keep the Personal Operating System simple, aligned to owner priorities, and grounded in verified evidence.',
+    worldview: 'Keep the Digital Brain simple, aligned to owner priorities, and grounded in verified evidence.',
     lessons: ['Verify live state before reporting done', 'Decompose independent workstreams in parallel'],
   },
   {
