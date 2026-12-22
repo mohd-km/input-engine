@@ -10,6 +10,8 @@
     "./core": "./src/core.js",
     "./adapters": "./src/adapters.js",
     "./live-voice": "./src/live-voice-adapter.js",
+    "./wispr-flow": "./src/wispr-flow.js",
+    "./council": "./src/council-hook.js",
     "./backends": "./server/backends.js"
   },
   "scripts": {

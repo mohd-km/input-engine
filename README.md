@@ -44,7 +44,8 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 - **1-on-1 DM identity & presence:** Circular agent avatar with live status indicator in the header, speaker-grouped bubbles with circular agent and user avatars, and automatic date dividers (`Today`, `Yesterday`).
 - **Deterministic slash commands**: Run common actions against app state and see a 0-token reply in the conversation.
 - **Zero-jank streaming & delivery ticks:** In-place DOM patching during token deltas (no full-list flicker), sticky-bottom scroll with a floating jump-to-latest button, and clear sent, processing, delivered, and failed ticks.
-- **Pluggable `getContext()` hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch.
+- **Pluggable `getContext()` hook & Council/citizen composer hook:** Automatically aggregates live app or channel state into `request.context` before each dispatch, and accepts an optional `council: createCouncilHook(...)` hook to attach active Council room scope, citizen worldviews/lessons, debate triggers, and persona tuning (`/citizens`, `/council`, `/tune`) aligned with [Agent Civilization](https://civilization.mohammed-km.in).
+- **Wispr Flow Personal Operating System 6-item integration pattern (`src/wispr-flow.js`):** Portable, zero-dependency helpers for read-only dictionary CSV sync, nightly 0-token dictation correction mining, Personal OS snippets export, post-meeting enrichment with rolling 300-term meeting vocabulary and contact-timeline commitments, 20-minute pre-meeting dossier writeback, and fast 0-token Wispr meeting lookup (`/meeting`, `/snippets`).
 - **Individual message delete with 5-second Undo, in-chat search, and History drawer:** Delete single messages or replies with instant Undo, filter loaded messages at 0ms, and browse archived threads per scope.
 - **Haptic slide-to-reply, clickable quote jump, Edit, Copy, Retry, and file attachments:** Full messaging ergonomics out of the box with zero runtime dependencies.
 - **Pluggable backends:** Works out of the box with local coding CLIs (`claude`, `codex`, `gemini`, `agy`), standard LLM API keys (OpenAI, Anthropic, Gemini), or a browser-only simulated demo adapter.
@@ -176,12 +177,28 @@ With `npm run demo`, try `/status` and `/wordcount local commands` in the browse
 
 Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone, Telegram bot, Discord bot, or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or an HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
 
+## Wispr Flow Personal Operating System integration (6-item pattern)
+
+Import the portable helpers from `./src/wispr-flow.js` (or `input-engine/wispr-flow`) to connect desktop dictation and meeting notes (for example on `mkm-pc` and `mkm-cloud`) to your Personal Operating System without ever writing directly to Wispr Flow's live SQLite database:
+
+1. **Dictionary sync & 3-row safe CSV export (`buildDictionaryExport`)**: Collects vocabulary from entities, projects, tools, and rolling meeting vocabulary, filters common-word collisions, emails, URLs, and numbers, and outputs a 3-row test CSV alongside the full headerless CSV.
+2. **Nightly 0-token correction miner (`mineDictationCorrections`)**: Runs a deterministic word-level diff on read-only dictation history (`formattedText` vs `editedText`), skips full rewrites (>3 changed words) and collisions, and emits 2-column `heard,meant` CSV rows plus regex-escaped lexicon rules at zero model tokens.
+3. **Personal OS snippets (`exportPersonalOsSnippets`)**: Exports curated `[trigger, expansion]` snippet packs (with a 3-row test CSV) for recurring Personal Operating System briefs, Council prompts, and follow-ups.
+4. **Post-meeting enrichment + contact-timeline commitments (`enrichAndSyncMeeting`, `updateMeetingVocab`)**: Calls `get_meeting_participants_enriched` (failing open on error), caps rolling meeting vocabulary at the 300 most recent terms, extracts deterministic next-step commitments, and records matched external contacts to a contact timeline.
+5. **20-min pre-meeting dossier writeback (`runPreMeetingDossiers`)**: Checks upcoming multi-attendee meetings in a 10-to-25-minute window, skips solo blocks and already-noted meetings via `get_meeting_by_calendar_id`, builds a 4-bullet pre-meeting brief with deterministic fallback, and writes once via `add_to_meeting_notes`.
+6. **Fast 0-token Wispr lookup (`matchWisprQuery`, `runFastWisprLookup`, `createWisprSlashCommands`)**: Matches `recent`, `discussed`, and `upcoming_prep` meeting questions while rejecting mutating verbs, and returns concise spoken/text answers via `/meeting` and `/snippets`.
+
+## Council / citizen composer hook
+
+Connect any mounted Input Engine composer to a multi-citizen Council room (as explored in [Agent Civilization](https://civilization.mohammed-km.in)) by passing `council: createCouncilHook({ room, projectSlug })` into `mountInputEngine`. Every dispatched turn automatically includes `request.context.council` (room, project slug, active citizens, and available actions), and `council.getCommands()` registers 0-token `/citizens`, `/council`, and `/tune` commands for inspecting worldviews and lessons, queueing room-scoped debates, and staging persona updates.
+
 ## Interconnections across the ecosystem
 
-[Digital Brain Architecture](https://brain.mohammed-km.in/) maps how every standalone tool plugs into the same input and context loop. Every repo runs independently on a single machine, and you can connect any subset by pointing `createHttpAdapter({ endpoint })`, `liveEventEndpoint`, `scopeKey`, and `liveVoice` at your chosen sibling tools:
+[Personal Operating System](https://brain.mohammed-km.in/) maps how every standalone tool plugs into the same input and context loop, alongside [Agent Civilization](https://civilization.mohammed-km.in) for multi-citizen Council rooms and persona governance. Every repo runs independently on a single machine, and you can connect any subset by pointing `createHttpAdapter({ endpoint })`, `liveEventEndpoint`, `scopeKey`, `council`, and `liveVoice` at your chosen sibling tools:
 
 | Connected Tool | How It Connects with Input Engine | Interactive Showcase | Source |
 |---|---|---|---|
+| **Agent Civilization** | Supplies multi-citizen Council rooms, worldviews, lessons, and persona tuning via `createCouncilHook` | [civilization.mohammed-km.in](https://civilization.mohammed-km.in) | Private showcase |
 | **Memory Hub** | Implements scoped chat, live events and Stop through its own app server | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
 | **Research Desk** | Implements report-specific Ask and Modify threads in its own app server | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
 | **Build Pipeline** | Uses Option A routing (`Auto` / `Fast` / `Think` / `PC` / `Think · PC`) to route code diffs to Cloud or PC workers | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
