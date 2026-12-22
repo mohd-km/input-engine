@@ -1,4 +1,4 @@
-// Sanitized, zero-dependency Wispr Flow Personal Operating System 6-item integration pattern.
+// Sanitized, zero-dependency Wispr Flow Digital Brain 6-item integration pattern.
 // Covers:
 // 1. Dictionary sync & 3-row safe CSV export (never writes to live flow.sqlite)
 // 2. Nightly 0-token dictation correction miner (word-level diff on formattedText vs editedText)
@@ -490,7 +490,7 @@ export function createWisprSlashCommands({ mcpCall = null, snippets = DEFAULT_PE
     },
     {
       name: '/snippets',
-      description: 'List Personal Operating System Wispr snippets',
+      description: 'List Digital Brain Wispr snippets',
       run: () => exportPersonalOsSnippets(snippets).snippets
         .map((s) => `**${s.trigger}** · ${s.expansion}`)
         .join('\n'),
