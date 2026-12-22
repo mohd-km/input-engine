@@ -19,11 +19,11 @@ test('Wispr item 1: dictionary sync dedupes, filters collisions/junk, and emits 
     {
       personalSeed: ['Wispr Flow', 'Caudex', 'meeting', 'rohan@acme.com'],
       meetingVocab: ['Ananya Rao', 'wispr flow', '12345'],
-      projects: ['Input Engine', 'Agent Civilization'],
+      projects: ['Input Engine', 'Agent Council'],
     },
     { existingTerms: ['caudex'] }
   );
-  assert.deepEqual(res.terms, ['Wispr Flow', 'Ananya Rao', 'Input Engine', 'Agent Civilization']);
+  assert.deepEqual(res.terms, ['Wispr Flow', 'Ananya Rao', 'Input Engine', 'Agent Council']);
   assert.equal(res.testCsv.split('\n').length, 3);
   assert.equal(res.fullCsv.split('\n').length, 4);
   assert.ok(!res.fullCsv.includes('rohan@acme.com'));
