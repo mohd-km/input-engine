@@ -4,7 +4,7 @@
 import {
   DELIVERY_STATES, DEFAULT_LIMITS, buildRequest, createStore, escapeHtml,
   createCommandRegistry, dispatchRequest, formatBytes, formatRoutingLabel, makeId,
-  normalizeRouting, normalizeScopeKey, renderRichText, summarize, validateAttachment,
+  normalizeInteractionMode, normalizeRouting, normalizeScopeKey, renderRichText, summarize, validateAttachment,
 } from './core.js';
 import { createDemoAdapter, createLiveEventStream } from './adapters.js';
 import { createLiveVoiceAdapter } from './live-voice-adapter.js';
@@ -12,7 +12,7 @@ import { createVoiceCallback } from './voice-callback.js';
 
 export { createDemoAdapter, createHttpAdapter, createLiveEventStream } from './adapters.js';
 export { createLiveVoiceAdapter, LIVE_VOICE_PROVIDERS } from './live-voice-adapter.js';
-export { createStore, formatRoutingLabel, normalizeRouting, normalizeScopeKey, renderRichText, DELIVERY_STATES } from './core.js';
+export { createStore, formatRoutingLabel, INTERACTION_MODES, normalizeInteractionMode, normalizeRouting, normalizeScopeKey, renderRichText, DELIVERY_STATES } from './core.js';
 export {
   MAX_MEETING_VOCAB_TERMS, PREREAD_HEADING, COMMON_WORD_COLLISIONS, DEFAULT_PERSONAL_OS_SNIPPETS,
   buildDictionaryExport, mineDictationCorrections, exportPersonalOsSnippets,
@@ -166,6 +166,10 @@ export const INPUT_ENGINE_CSS = `
 .ie-modes{display:inline-flex;padding:2px;border:1px solid var(--ie-line);border-radius:999px;background:var(--ie-surface)}
 .ie-mode{border:0;background:transparent;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:500;cursor:pointer;color:var(--ie-muted);min-height:28px}
 .ie-mode[aria-checked=true]{background:var(--ie-bg);color:var(--ie-ink);box-shadow:0 1px 2px rgba(17,17,17,.1)}
+.ie-mode-toggle{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:64px;min-width:64px;height:28px;min-height:28px;padding:0 8px;margin-right:4px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ie-accent,#0f6b5e) 30%,transparent);background:color-mix(in srgb,var(--ie-accent,#0f6b5e) 12%,transparent);color:var(--ie-accent,#0f6b5e);font:inherit;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;flex:0 0 auto;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+.ie-mode-toggle:hover,.ie-mode-toggle.is-modify{background:color-mix(in srgb,var(--ie-accent,#0f6b5e) 22%,transparent);border-color:color-mix(in srgb,var(--ie-accent,#0f6b5e) 42%,transparent)}
+.ie-mode-toggle.is-modify{color:#ffffff;background:var(--ie-accent,#0f6b5e);border-color:var(--ie-accent,#0f6b5e)}
+.ie-mode-toggle:focus-visible{outline:2px solid var(--ie-accent);outline-offset:2px}
 .ie-select{appearance:none;-webkit-appearance:none;border:1px solid var(--ie-line);border-radius:999px;background:var(--ie-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5 5 6.5 8 3.5' fill='none' stroke='%23777' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;padding:4px 26px 4px 11px;font-size:12.5px;min-height:30px;cursor:pointer;max-width:190px}
 .ie-select:focus-visible,.ie-mode:focus-visible,.ie-ghost:focus-visible,.ie-icon-btn:focus-visible,.ie-send:focus-visible,.ie-act:focus-visible{outline:2px solid var(--ie-accent);outline-offset:2px}
 .ie-hint{margin-left:auto;font-size:11.5px;color:var(--ie-muted);white-space:nowrap}
@@ -291,6 +295,9 @@ export function mountInputEngine(container, options = {}) {
     limits: {},
     routing: null,
     enableOptionARouting: true,
+    enableModeToggle: false,
+    interactionMode: 'ask',
+    onModeChange: null,
     getContext: null,
     council: null,
     voiceCallback: null,
@@ -320,6 +327,7 @@ export function mountInputEngine(container, options = {}) {
   let efforts = normalizeOptions(opts.efforts);
   const settings = {
     mode: opts.mode ?? modes[0]?.value ?? null,
+    interactionMode: normalizeInteractionMode(opts.interactionMode),
     model: opts.model ?? models[0]?.value ?? null,
     effort: opts.effort ?? efforts[0]?.value ?? null,
     routing: normalizeRouting(opts.routing),
@@ -371,6 +379,7 @@ export function mountInputEngine(container, options = {}) {
         <div class="ie-input-box">
           <label class="ie-sr" for="">Message</label>
           <textarea class="ie-textarea" rows="1" enterkeyhint="send"></textarea>
+          <button type="button" class="ie-mode-toggle" data-ie="mode-toggle" aria-pressed="false" aria-label="Mode: Ask. Click to switch to Modify" title="Switch to Modify" hidden>Ask</button>
           <button type="button" class="ie-route-trigger" data-ie="routing-toggle" aria-label="Routing options" aria-expanded="false" hidden>Auto</button>
           <button type="button" class="ie-icon-btn ie-agent-switch" data-ie="switch-agent" aria-label="Switch agent" aria-expanded="false" title="Switch agent" hidden>${ICONS.switchAgent}</button>
         </div>
@@ -428,6 +437,7 @@ export function mountInputEngine(container, options = {}) {
     chips: $('.ie-chips'), textarea: $('.ie-textarea'), send: $('.ie-send'), tools: $('.ie-tools'), toolbar: $('.ie-toolbar'),
     hint: $('.ie-hint'), file: $('input[type=file]'), history: $('.ie-history'), historyList: $('.ie-history-list'),
     commandToggle: $('.ie-command-toggle'), commandPicker: $('.ie-command-picker'),
+    modeToggle: $('[data-ie=mode-toggle]'),
     switchAgent: $('[data-ie=switch-agent]'),
     routingToggle: $('[data-ie=routing-toggle]'), routingMenu: $('[data-ie=routing-menu]'),
     confirmModal: $('[data-ie=confirm-modal]'), confirmTitle: $('[data-ie=confirm-title]'),
@@ -581,6 +591,7 @@ export function mountInputEngine(container, options = {}) {
     el.textarea.placeholder = opts.placeholder;
     el.textarea.setAttribute('aria-label', opts.placeholder);
     el.file.accept = opts.accept;
+    renderModeToggle();
     renderRoutingMenu();
     renderTools();
   }
@@ -898,6 +909,7 @@ export function mountInputEngine(container, options = {}) {
     if (editingId) {
       message = store.editUserMessage(editingId, text);
     } else {
+      store.setDraft('');
       message = store.addUserMessage({ text, attachments, replyTo: replyTarget, ...settings });
     }
     resetComposer();
@@ -951,16 +963,45 @@ export function mountInputEngine(container, options = {}) {
 
   function clearConversation() {
     stopAll();
+    store.setDraft('');
     store.clear();
     resetComposer();
   }
 
+  function renderModeToggle() {
+    if (!el.modeToggle) return;
+    el.modeToggle.hidden = !opts.enableModeToggle;
+    if (!opts.enableModeToggle) return;
+    const isModify = settings.interactionMode === 'modify';
+    const label = isModify ? 'Modify' : 'Ask';
+    const nextLabel = isModify ? 'Ask' : 'Modify';
+    el.modeToggle.textContent = label;
+    el.modeToggle.classList.toggle('is-modify', isModify);
+    el.modeToggle.setAttribute('aria-pressed', String(isModify));
+    el.modeToggle.setAttribute('aria-label', `Mode: ${label}. Click to switch to ${nextLabel}`);
+    el.modeToggle.title = `Switch to ${nextLabel}`;
+  }
+
+  function setMode(nextMode) {
+    settings.interactionMode = normalizeInteractionMode(nextMode);
+    renderModeToggle();
+    opts.onModeChange?.({ interactionMode: settings.interactionMode, scopeKey: store.getScope() });
+    return settings.interactionMode;
+  }
+
   function setScope(nextScopeKey) {
     stopAll();
+    if (el.textarea && !editingId) store.setDraft(el.textarea.value);
     const normalized = normalizeScopeKey(nextScopeKey);
     settings.scopeKey = normalized;
     store.setScope(normalized);
     resetComposer();
+    const savedDraft = store.getDraft(normalized);
+    if (el.textarea && savedDraft) {
+      el.textarea.value = savedDraft;
+      autoGrow();
+      updateSendState();
+    }
     forceScroll = true;
     renderAll();
     if (liveVoice && liveVoiceActive) {
@@ -1050,6 +1091,8 @@ export function mountInputEngine(container, options = {}) {
         confirmLabel: 'Delete all',
         cancelLabel: 'Cancel',
       }).then((ok) => { if (ok) { store.deleteHistory(); closeHistory(); } });
+    } else if (action === 'mode-toggle') {
+      setMode(settings.interactionMode === 'modify' ? 'ask' : 'modify');
     } else if (t.dataset.ieMode) { settings.mode = t.dataset.ieMode; renderTools(); }
     else if (t.dataset.ieReply) startReply(t.dataset.ieReply);
     else if (t.dataset.ieEdit) startEdit(t.dataset.ieEdit);
@@ -1082,6 +1125,7 @@ export function mountInputEngine(container, options = {}) {
   el.voice.addEventListener('click', requestVoiceCallback);
   el.form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   el.textarea.addEventListener('input', () => {
+    if (!editingId) store.setDraft(el.textarea.value);
     autoGrow();
     updateSendState();
     if (/^\/[a-z0-9_-]*$/i.test(el.textarea.value)) showCommands(el.textarea.value.toLowerCase());
@@ -1205,6 +1249,9 @@ export function mountInputEngine(container, options = {}) {
     setScope,
     getScope: () => store.getScope(),
     listScopes: () => store.listScopes(),
+    getDraft: (scopeKey) => store.getDraft(scopeKey),
+    getMode: () => settings.interactionMode,
+    setMode,
     getCouncil: () => opts.council || null,
     setRouting(nextRouting) {
       settings.routing = normalizeRouting(nextRouting);

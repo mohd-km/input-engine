@@ -3,6 +3,12 @@
 
 export const ROUTING_MODES = Object.freeze(['auto', 'fast', 'think']);
 export const ROUTING_NODES = Object.freeze(['auto', 'cloud', 'pc']);
+export const INTERACTION_MODES = Object.freeze(['ask', 'modify']);
+
+export function normalizeInteractionMode(mode) {
+  const clean = String(mode ?? 'ask').trim().toLowerCase();
+  return INTERACTION_MODES.includes(clean) ? clean : 'ask';
+}
 
 export function normalizeRouting(routing = {}) {
   const modeRaw = String(routing?.routingMode ?? routing?.mode ?? 'auto').trim().toLowerCase();
@@ -178,6 +184,7 @@ export function buildRequest(thread, userMessage, settings = {}, context = null)
     attachments: (userMessage.attachments || []).map((a) => ({ ...a })),
     replyTo: userMessage.replyTo ? { ...userMessage.replyTo } : null,
     mode: userMessage.mode ?? settings.mode ?? null,
+    interactionMode: normalizeInteractionMode(userMessage.interactionMode ?? settings.interactionMode),
     model: userMessage.model ?? settings.model ?? null,
     effort: userMessage.effort ?? settings.effort ?? null,
     routing,
@@ -200,7 +207,7 @@ export function createStore({ storage = null, storageKey = 'input-engine', scope
   function loadScope(scope) {
     const normalized = normalizeScopeKey(scope);
     if (scopes.has(normalized)) return scopes.get(normalized);
-    let loaded = { current: { ...newThread(now), scopeKey: normalized }, archive: [] };
+    let loaded = { current: { ...newThread(now), scopeKey: normalized }, archive: [], draft: '' };
     const key = scopeStorageKey(normalized);
     if (storage && key) {
       try {
@@ -213,6 +220,7 @@ export function createStore({ storage = null, storageKey = 'input-engine', scope
           loaded = {
             current: { ...saved.current, scopeKey: normalized },
             archive: Array.isArray(saved.archive) ? saved.archive : [],
+            draft: typeof saved.draft === 'string' ? saved.draft : '',
           };
         }
       } catch { /* corrupted storage: start clean */ }
@@ -228,7 +236,7 @@ export function createStore({ storage = null, storageKey = 'input-engine', scope
     if (!storage || !key) return;
     try {
       const strip = (t) => ({ ...t, scopeKey: activeScope, messages: t.messages.map((m) => ({ ...m, attachments: (m.attachments || []).map(({ dataUrl, ...rest }) => (String(dataUrl || '').length < 200000 ? { dataUrl, ...rest } : rest)) })) });
-      storage.setItem(key, JSON.stringify({ current: strip(state.current), archive: state.archive.map(strip) }));
+      storage.setItem(key, JSON.stringify({ current: strip(state.current), archive: state.archive.map(strip), draft: state.draft || '' }));
     } catch { /* quota: keep running in memory */ }
   }
 
@@ -246,6 +254,15 @@ export function createStore({ storage = null, storageKey = 'input-engine', scope
     getThread: () => state.current,
     getScope: () => activeScope,
     listScopes: () => [...scopes.keys()],
+    getDraft: (scope = activeScope) => loadScope(scope).draft || '',
+    setDraft(text, scope = activeScope) {
+      const target = loadScope(scope);
+      const next = String(text ?? '');
+      if (target.draft === next) return next;
+      target.draft = next;
+      if (normalizeScopeKey(scope) === activeScope) persist();
+      return next;
+    },
     setScope(nextScopeKey) {
       const normalized = normalizeScopeKey(nextScopeKey);
       if (normalized === activeScope) return state;
@@ -258,11 +275,11 @@ export function createStore({ storage = null, storageKey = 'input-engine', scope
     getMessage: find,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
-    addUserMessage({ text = '', attachments = [], replyTo = null, mode = null, model = null, effort = null, routing = null } = {}) {
+    addUserMessage({ text = '', attachments = [], replyTo = null, mode = null, interactionMode = null, model = null, effort = null, routing = null } = {}) {
       const message = {
         id: makeId('u'), role: 'user', text: String(text).slice(0, DEFAULT_LIMITS.maxTextLength),
         attachments: clone(attachments) || [], replyTo: replyTo ? clone(replyTo) : null,
-        mode, model, effort, routing: normalizeRouting(routing), scopeKey: activeScope,
+        mode, interactionMode: normalizeInteractionMode(interactionMode), model, effort, routing: normalizeRouting(routing), scopeKey: activeScope,
         status: 'sent', createdAt: now(), edited: false,
       };
       state.current.messages.push(message);

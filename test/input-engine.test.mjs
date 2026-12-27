@@ -10,6 +10,7 @@ import {
   formatRoutingLabel,
   matchCommand,
   memoryStorage,
+  normalizeInteractionMode,
   normalizeRouting,
   normalizeScopeKey,
   renderRichText,
@@ -491,4 +492,42 @@ test('a configured node receives the scoped request with the selected effort and
   assert.equal(events.at(-1).meta.node, 'pc');
   await assert.rejects(runBackend({ text: 'Review', routing: { node: 'cloud' } },
     () => {}, undefined, { backend: 'codex', env: {} }), /CLOUD_WORKER_TOKEN/);
+});
+
+test('normalizeInteractionMode defaults to ask and buildRequest carries interactionMode', () => {
+  assert.equal(normalizeInteractionMode(undefined), 'ask');
+  assert.equal(normalizeInteractionMode('ASK'), 'ask');
+  assert.equal(normalizeInteractionMode('modify'), 'modify');
+  assert.equal(normalizeInteractionMode('unknown'), 'ask');
+
+  const store = createStore({ storage: memoryStorage(), storageKey: 'mode-test', scopeKey: 'report:alpha' });
+  const msg = store.addUserMessage({ text: 'Summarize the findings', interactionMode: 'ask' });
+  const askReq = buildRequest(store.getThread(), msg, { scopeKey: 'report:alpha', interactionMode: 'ask' }, null);
+  assert.equal(askReq.interactionMode, 'ask');
+  assert.equal(askReq.scopeKey, 'report:alpha');
+
+  const modMsg = store.addUserMessage({ text: 'Tighten the intro paragraph', interactionMode: 'modify' });
+  const modReq = buildRequest(store.getThread(), modMsg, { scopeKey: 'report:alpha', interactionMode: 'modify' }, null);
+  assert.equal(modReq.interactionMode, 'modify');
+});
+
+test('createStore preserves unsent drafts independently per scopeKey across switches', () => {
+  const storage = memoryStorage();
+  const store = createStore({ storage, storageKey: 'draft-test', scopeKey: 'report:one' });
+  store.setDraft('Draft question for report one');
+  assert.equal(store.getDraft(), 'Draft question for report one');
+
+  store.setScope('budget:may');
+  assert.equal(store.getDraft(), '');
+  store.setDraft('Compare dining spend against April');
+
+  store.setScope('report:one');
+  assert.equal(store.getDraft(), 'Draft question for report one');
+
+  store.setScope('budget:may');
+  assert.equal(store.getDraft(), 'Compare dining spend against April');
+
+  // Re-opening from storage preserves the saved draft
+  const reloaded = createStore({ storage, storageKey: 'draft-test', scopeKey: 'budget:may' });
+  assert.equal(reloaded.getDraft(), 'Compare dining spend against April');
 });
