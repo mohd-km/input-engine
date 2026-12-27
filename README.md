@@ -36,7 +36,8 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 ## What it ships with
 
 - **Option A routing UX:** Clean `Auto` default at the top plus 2-tap opt-in `Mode` (`Fast` | `Think`) and `Node` (`Cloud` | `PC`), showing concise trigger labels (`Auto`, `Fast`, `Think`, `PC`, `Think · PC`).
-- **First-class `scopeKey` chat isolation:** Every project, document, or person gets an isolated thread and history via `scopeKey` (`setScope(scopeKey)`), persisted separately and sent in every request payload.
+- **First-class `scopeKey` chat isolation & per-context drafts:** Every project, document, or person gets an isolated thread, history, and saved unsent draft via `scopeKey` (`setScope(scopeKey)`), persisted separately and sent in every request payload.
+- **Curved Ask / Modify mode toggle:** Pass `enableModeToggle: true` to show a compact rounded **Ask / Modify** pill inside the composer box. **Ask** marks the turn read-only (`interactionMode: 'ask'`) while **Modify** signals an edit turn (`interactionMode: 'modify'`), keeping unsent drafts intact when switching contexts.
 - **Universal in-flight Stop/abort hook:** Cancel any streaming turn from the progress bar or via `engine.stop()` / `POST /api/stop`, preserving partial output cleanly and triggering `onStop`.
 - **SSE `live_event` stream hook:** Plug in `createLiveEventStream({ endpoint: '/api/live-events' })` or `liveEventEndpoint` to stream real-time worker/server status updates into the composer presence bar.
 - **Custom in-app confirmation modals:** Accessible in-app `role="dialog"` confirmations for Clear and Delete All History (zero native `window.confirm` or `window.alert` dialogs), plus `engine.confirm(...)`.
