@@ -168,7 +168,7 @@ export function createServer({ env = process.env, backend = null, commands = [] 
 
     if (req.method === 'GET') {
       let rel = url.pathname === '/' ? '/demo/index.html' : url.pathname;
-      const safe = path.normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
+      const safe = path.normalize(rel).replaceAll('\\', '/').replace(/^(\.\.(\/|$))+/, '');
       const full = path.join(ROOT, safe);
       if ((safe.startsWith('/demo/') || safe.startsWith('/src/') || safe.startsWith('/docs/')) && fs.existsSync(full) && fs.statSync(full).isFile()) {
         const ext = path.extname(full);

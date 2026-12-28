@@ -35,7 +35,7 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 
 ## What it ships with
 
-- **Option A routing UX:** Clean `Auto` default at the top plus 2-tap opt-in `Mode` (`Fast` | `Think`) and `Node` (`Cloud` | `PC`), showing concise trigger labels (`Auto`, `Fast`, `Think`, `PC`, `Think · PC`).
+- **Adaptive routing UX:** Clean `Auto` default at the top plus 2-tap opt-in `Mode` (`Fast` | `Think`) and `Node` (`Cloud` | `PC`), showing concise trigger labels (`Auto`, `Fast`, `Think`, `PC`, `Think · PC`).
 - **First-class `scopeKey` chat isolation & per-context drafts:** Every project, document, or person gets an isolated thread, history, and saved unsent draft via `scopeKey` (`setScope(scopeKey)`), persisted separately and sent in every request payload.
 - **Curved Ask / Modify mode toggle:** Pass `enableModeToggle: true` to show a compact rounded **Ask / Modify** pill inside the composer box. **Ask** marks the turn read-only (`interactionMode: 'ask'`) while **Modify** signals an edit turn (`interactionMode: 'modify'`), keeping unsent drafts intact when switching contexts.
 - **Universal in-flight Stop/abort hook:** Cancel any streaming turn from the progress bar or via `engine.stop()` / `POST /api/stop`, preserving partial output cleanly and triggering `onStop`.
@@ -180,7 +180,7 @@ Input Engine runs locally on one PC with zero cloud setup. If you want to reach 
 
 ## Wispr Flow Digital Brain integration (6-item pattern)
 
-Import the portable helpers from `./src/wispr-flow.js` (or `input-engine/wispr-flow`) to connect desktop dictation and meeting notes (for example on `mkm-pc` and `mkm-cloud`) to your Digital Brain without ever writing directly to Wispr Flow's live SQLite database:
+Import the portable helpers from `./src/wispr-flow.js` (or `input-engine/wispr-flow`) to connect desktop dictation and meeting notes (for example on a local machine and a cloud worker) to your Digital Brain without ever writing directly to Wispr Flow's live SQLite database:
 
 1. **Dictionary sync & 3-row safe CSV export (`buildDictionaryExport`)**: Collects vocabulary from entities, projects, tools, and rolling meeting vocabulary, filters common-word collisions, emails, URLs, and numbers, and outputs a 3-row test CSV alongside the full headerless CSV.
 2. **Nightly 0-token correction miner (`mineDictationCorrections`)**: Runs a deterministic word-level diff on read-only dictation history (`formattedText` vs `editedText`), skips full rewrites (>3 changed words) and collisions, and emits 2-column `heard,meant` CSV rows plus regex-escaped lexicon rules at zero model tokens.
@@ -199,11 +199,11 @@ Connect any mounted Input Engine composer to a multi-citizen Council room (as ex
 
 | Connected Tool | How It Connects with Input Engine | Interactive Showcase | Source |
 |---|---|---|---|
-| **Agent Council** | Supplies multi-citizen Council rooms, worldviews, lessons, and persona tuning via `createCouncilHook` | [council.mohammed-km.in](https://council.mohammed-km.in) | Private showcase |
+| **Agent Council** | Supplies multi-citizen Council rooms, worldviews, lessons, and persona tuning via `createCouncilHook` | [council.mohammed-km.in](https://council.mohammed-km.in) | [mohd-km/agent-council](https://github.com/mohd-km/agent-council) |
 | **Memory Hub** | Implements scoped chat, live events and Stop through its own app server | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [mohd-km/memory-hub](https://github.com/mohd-km/memory-hub) |
 | **Research Desk** | Implements report-specific Ask and Modify threads in its own app server | [desk.mohammed-km.in](https://desk.mohammed-km.in) | [mohd-km/research-desk](https://github.com/mohd-km/research-desk) |
-| **Build Pipeline** | Uses Option A routing (`Auto` / `Fast` / `Think` / `PC` / `Think · PC`) to route code diffs to Cloud or PC workers | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
-| **People Network** | Implements separate Personal and project chats with Option A routing | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
+| **Build Pipeline** | Uses adaptive routing (`Auto` / `Fast` / `Think` / `PC` / `Think · PC`) to route code diffs to Cloud or PC workers | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
+| **People Network** | Implements separate Personal and project chats with adaptive routing | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
 | **Personal Finance Tracker** | Attaches active month budget, spend totals, and category focus via `getContext()` with zero-token `/budget` commands | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [mohd-km/finance-tracker](https://github.com/mohd-km/finance-tracker) |
 | **Health Companion** | Uses an embedded composer with an app-specific health chat endpoint | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) | [mohd-km/health-companion](https://github.com/mohd-km/health-companion) |
 | **Live Voice Assistant** | One tap on the Three-Bar Pulse button hands off active `scopeKey` context into Gemini Live primary with ElevenLabs fallback | [talk.mohammed-km.in](https://talk.mohammed-km.in) | [mohd-km/live-voice-assistant](https://github.com/mohd-km/live-voice-assistant) |
