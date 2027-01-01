@@ -8,6 +8,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCommandRegistry } from '../src/core.js';
 import { detectAvailableClis, resolveBackend, runBackend } from './backends.js';
+import { createFastAnswerRegistry, withAutoParallel, withFastAnswer } from '../src/front-door.js';
+import { normalizeInbound } from '../src/inbound.js';
+
+// Built-in Tier-0 reads. Hosts add their own with createServer({ fastActions }).
+export function defaultFastActions({ backend, availableClis }) {
+  return [
+    { id: 'backend-status', match: /^(\/status|which backend|what backend|are you (online|up))\??$/i, run: () => `Online. Backend: ${backend}. Local CLIs found: ${availableClis.length ? availableClis.join(', ') : 'none'}.` },
+    { id: 'clock', match: /^(what('?s| is) the )?(time|date)( now| today)?\??$/i, run: () => new Date().toUTCString() },
+  ];
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -56,13 +66,19 @@ function readBody(req, limitBytes = 2 * 1024 * 1024) {
   });
 }
 
-export function createServer({ env = process.env, backend = null, commands = [] } = {}) {
+export function createServer({ env = process.env, backend = null, commands = [], fastActions = null } = {}) {
   const commandRegistry = createCommandRegistry(commands);
   const availableClis = detectAvailableClis();
   const activeBackend = backend || resolveBackend(env, availableClis);
   const apiToken = env.INPUT_ENGINE_API_TOKEN ? Buffer.from(`Bearer ${env.INPUT_ENGINE_API_TOKEN}`) : null;
   const activeControllers = new Map();
   const sseClients = new Set();
+  const fastRegistry = createFastAnswerRegistry(fastActions ?? (env.INPUT_ENGINE_FAST_ANSWERS === '0' ? [] : defaultFastActions({ backend: activeBackend, availableClis })));
+  const backendAdapter = (name) => ({ name: 'backend', send: (request, emit, signal) => runBackend(request, emit, signal, { env, backend: name, commandRegistry }) });
+  const pipelineFor = (name) => {
+    const base = env.INPUT_ENGINE_AUTO_PARALLEL === '1' ? withAutoParallel(backendAdapter(name), { maxParts: Number(env.INPUT_ENGINE_MAX_PARTS || 4) }) : backendAdapter(name);
+    return fastRegistry.length ? withFastAnswer(base, fastRegistry) : base;
+  };
 
   function broadcastLiveEvent(payload) {
     const frame = `event: live_event\ndata: ${JSON.stringify({ ts: Date.now(), ...payload })}\n\n`;
@@ -119,6 +135,19 @@ export function createServer({ env = process.env, backend = null, commands = [] 
       return;
     }
 
+    const inboundMatch = /^\/api\/inbound\/([a-z][a-z0-9_-]{0,39})$/.exec(url.pathname);
+    if (req.method === 'POST' && inboundMatch) {
+      try {
+        const envelope = normalizeInbound(inboundMatch[1], JSON.parse((await readBody(req)) || '{}'));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(envelope));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: err.message || 'Invalid inbound message' }));
+      }
+      return;
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       let body;
       try {
@@ -152,7 +181,7 @@ export function createServer({ env = process.env, backend = null, commands = [] 
       };
 
       try {
-        await runBackend(body, emit, controller.signal, { env, backend: body?.backend || activeBackend, commandRegistry });
+        await pipelineFor(body?.backend || activeBackend).send(body, emit, controller.signal);
       } catch (err) {
         if (controller.signal.aborted) {
           emit({ type: 'stopped', message: 'Stopped.' });

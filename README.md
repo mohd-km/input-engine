@@ -10,11 +10,11 @@ A zero-dependency, drop-in conversational input engine that mounts onto any web 
 
 Most web apps bolt on a bare text box for AI features. You type a prompt, the page freezes or shows a generic spinner, and you have no idea whether your message was received, whether the agent is still thinking, or how to quote, edit, or retry a turn.
 
-This is a standalone composer and chat server. The examples below show web apps using the same routing and context concepts, including [Memory Hub](https://hub.mohammed-km.in), [Research Desk](https://desk.mohammed-km.in), [Build Pipeline](https://builder.mohammed-km.in), [People Network](https://people.mohammed-km.in), [Health Companion](https://fitness.mohammed-km.in), and [Personal Finance Tracker](https://finance.mohammed-km.in), and two optional messaging clients ([Telegram Agent](https://telegram.mohammed-km.in) and [Discord Agent Desk](https://discord.mohammed-km.in)). Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
+This is a standalone composer and chat server. In my own setup it sits in front of one unified [Memory PWA](https://hub.mohammed-km.in) (projects, notes, research, build, network and operations in one installable app), a separate [Health Companion](https://fitness.mohammed-km.in), a [Discord Agent Desk](https://discord.mohammed-km.in), and an optional standalone [Telegram Agent](https://telegram.mohammed-km.in). None of that is required here. Private account layers and internal bridges were stripped out so any developer can mount the core composer in minutes on a single machine with zero build step and zero cross-app dependencies.
 
-## One shared loop across web apps, Telegram, and Discord
+## One shared loop across web, Discord and Telegram
 
-Web apps can mount `mountInputEngine`. Telegram Agent and Discord Agent can opt into the same NDJSON chat endpoint by setting `LLM_PROVIDER=input-engine` or `AGENT_RUNNER=input-engine`, respectively. Set `INPUT_ENGINE_URL` (for example `http://127.0.0.1:4310/api/chat`) on each bot. For server-side calls that require authentication, set `INPUT_ENGINE_API_TOKEN` on the server and bots. Serve remote calls over a private HTTPS endpoint.
+Web apps can mount `mountInputEngine`. Discord Agent and the optional Telegram Agent can opt into the same NDJSON chat endpoint by setting `LLM_PROVIDER=input-engine` or `AGENT_RUNNER=input-engine`, respectively. Set `INPUT_ENGINE_URL` (for example `http://127.0.0.1:4310/api/chat`) on each bot. For server-side calls that require authentication, set `INPUT_ENGINE_API_TOKEN` on the server and bots. Serve remote calls over a private HTTPS endpoint.
 
 Discord sends one scope per department or project room. Telegram sends a chat scope and includes only explicitly referenced prior turns. Each client owns its history. Sharing an endpoint shares the backend and run events. An app that needs a common transcript must integrate its own shared store.
 
@@ -24,17 +24,17 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 
 | Surface | Example Aggregated Context | Live Showcase |
 |---|---|---|
-| Memory Hub | Live queue count, pending approvals, active task focus | [hub.mohammed-km.in](https://hub.mohammed-km.in) |
-| Research Desk | Active report title, open section, cited sources | [desk.mohammed-km.in](https://desk.mohammed-km.in) |
-| Build Pipeline | Active project repo, branch, latest build status | [builder.mohammed-km.in](https://builder.mohammed-km.in) |
-| People Network | Active person profile, recent thread, open follow-up | [people.mohammed-km.in](https://people.mohammed-km.in) |
+| Memory PWA | Active project or Notes shelf, open document in the viewer, queue count, pending approvals | [hub.mohammed-km.in](https://hub.mohammed-km.in) |
 | Health Companion | Today's workout log, sleep metrics, recovery status | [fitness.mohammed-km.in](https://fitness.mohammed-km.in) |
-| Personal Finance Tracker | Active month budget, spend totals, selected category | [finance.mohammed-km.in](https://finance.mohammed-km.in) |
-| Telegram Agent | Active chat thread, reply-to message ID, quick command | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) |
-| Discord Agent Desk | Command room and department channels | [discord.mohammed-km.in](https://discord.mohammed-km.in) |
+| Discord Agent Desk | Command room and per-project channels | [discord.mohammed-km.in](https://discord.mohammed-km.in) |
+| Telegram Agent (optional, standalone) | Active chat thread, reply-to message ID, quick command | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) |
 
 ## What it ships with
 
+- **Auto-scoped viewer context with side-chat split (`resolveViewerContext`):** When a document or PDF is open in a viewer, the chat scopes itself to that document and switches to a side-by-side layout. An explicit `scopeOverride` always wins, then the open document, then `webContext` (current page), then `screenContext` (current app).
+- **Tier-0 fast answers (`withFastAnswer`):** A pluggable action registry answers simple reads and commands deterministically with 0 tokens before any model is called. Misses fall through to your normal adapter untouched.
+- **Front-door auto-parallel (`withAutoParallel`):** A request with clearly separate parts (a numbered list, or parts joined by `;` or "and also") runs as parallel subtasks and comes back as one merged reply. Parts that depend on each other ("then", "it", "the result") stay in order as one request.
+- **One inbound contract (`normalizeInbound(channel, payload)`):** Web, API, Discord, Telegram, email, SMS and voice payloads all become the same `{ channel, text, user, threadId, replyTo, attachments, receivedAt }` shape. Add a channel with `registerInboundAdapter`. The server exposes it at `POST /api/inbound/:channel`.
 - **Adaptive routing UX:** Clean `Auto` default at the top plus 2-tap opt-in `Mode` (`Fast` | `Think`) and `Node` (`Cloud` | `PC`), showing concise trigger labels (`Auto`, `Fast`, `Think`, `PC`, `Think · PC`).
 - **First-class `scopeKey` chat isolation & per-context drafts:** Every project, document, or person gets an isolated thread, history, and saved unsent draft via `scopeKey` (`setScope(scopeKey)`), persisted separately and sent in every request payload.
 - **Curved Ask / Modify mode toggle:** Pass `enableModeToggle: true` to show a compact rounded **Ask / Modify** pill inside the composer box. **Ask** marks the turn read-only (`interactionMode: 'ask'`) while **Modify** signals an edit turn (`interactionMode: 'modify'`), keeping unsent drafts intact when switching contexts.
@@ -55,8 +55,11 @@ Each host surface passes a pluggable `getContext()` hook into `mountInputEngine`
 
 ```mermaid
 flowchart LR
-  Web[6 Connected Web Apps\nHub · Desk · Build · People · Health · Finance] --> UI[mountInputEngine\nsrc/input-engine.js]
-  Chat[2 Messaging Channels\nTelegram · Discord] --> Adapter
+  Web[Web surfaces\nMemory PWA · Health] --> UI[mountInputEngine\nsrc/input-engine.js]
+  Chat[Messaging channels\nDiscord · optional Telegram] --> Inbound[normalizeInbound\nsrc/inbound.js]
+  Inbound --> Adapter
+  UI --> Door[Front door\nviewer scope · Tier-0 · auto-parallel]
+  Door --> Adapter
   UI --> Ctx[getContext Hook\nPer-App Context Aggregation]
   Ctx --> Core[State & Delivery Store\nsrc/core.js]
   Core --> Adapter[Pluggable Adapter\nsrc/adapters.js]
@@ -66,7 +69,7 @@ flowchart LR
   Server --> API[LLM APIs\nOpenAI / Anthropic / Gemini]
 ```
 
-## Quick start
+## Quickstart
 
 Requires Node.js 18 or newer. No `npm install` is needed because there are zero runtime dependencies.
 
@@ -84,6 +87,50 @@ Run the test suite:
 ```bash
 npm test
 ```
+
+## Configuration
+
+Copy `.env.example` to `.env` (or run `npm run setup`). Every variable is optional, and nothing points at a private server.
+
+| Variable | What it does |
+|---|---|
+| `PORT` | Port for the demo and API server. Default `4310`. |
+| `INPUT_ENGINE_BACKEND` | `auto`, `demo`, `claude`, `codex`, `gemini`, `agy`, `openai`, `anthropic` or `gemini-api`. `auto` uses an installed CLI, else the demo. |
+| `INPUT_ENGINE_MODEL` | Optional model override for API or CLI backends. |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | OpenAI or any OpenAI-compatible endpoint, including a local one. |
+| `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Keys for those API backends. |
+| `INPUT_ENGINE_API_TOKEN` | Bearer token required on every `/api/*` call when set. Use it whenever the server is reachable beyond your own machine. |
+| `INPUT_ENGINE_FAST_ANSWERS` | Set `0` to turn off the built-in Tier-0 reads (`/status`, time and date). |
+| `INPUT_ENGINE_AUTO_PARALLEL`, `INPUT_ENGINE_MAX_PARTS` | Set `1` to split disjoint multi-part requests on the server. Up to 4 parts by default. |
+| `INPUT_ENGINE_CLOUD_WORKER_URL`, `INPUT_ENGINE_CLOUD_WORKER_TOKEN`, `INPUT_ENGINE_PC_WORKER_URL`, `INPUT_ENGINE_PC_WORKER_TOKEN` | Optional worker `/run` endpoints for the Cloud and PC routing choices. |
+
+### Plug in your own agent, actions and channels
+
+```js
+import {
+  mountInputEngine, createHttpAdapter, createFastAnswerRegistry, withFastAnswer, withAutoParallel,
+  resolveViewerContext, applyViewerLayout,
+} from './src/input-engine.js';
+
+// Tier-0 actions: your own deterministic reads. Return null to pass the turn to the model.
+const actions = createFastAnswerRegistry([
+  { id: 'open-tasks', match: /^how many open tasks\??$/i, run: () => `You have ${myStore.openTasks()} open tasks.` },
+]);
+
+// Any agent or API that speaks the NDJSON adapter contract.
+const adapter = withFastAnswer(withAutoParallel(createHttpAdapter({ endpoint: '/api/chat' })), actions);
+
+mountInputEngine(document.querySelector('#chat'), {
+  adapter,
+  getContext: () => {
+    const resolved = resolveViewerContext({ baseScope: 'project:alpha', viewer: myViewer.state(), webContext: { url: location.href } });
+    applyViewerLayout(document.querySelector('.ie-split-host'), resolved);
+    return resolved.context;
+  },
+});
+```
+
+On the server, pass your own actions with `createServer({ fastActions })`. To accept a new inbound channel, call `registerInboundAdapter('slack', (payload) => ({ text, user, threadId }))` and post to `/api/inbound/slack`.
 
 ## Drop-in usage in your web app
 
@@ -176,7 +223,7 @@ With `npm run demo`, try `/status` and `/wordcount local commands` in the browse
 
 ## Optional cloud VPS node
 
-Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone, Telegram bot, Discord bot, or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or an HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
+Input Engine runs locally on one PC with zero cloud setup. If you want to reach your local CLI agent from a phone, Discord bot, optional Telegram bot or another laptop, run `node server/index.js` on a private VPS or home server behind Tailscale Serve or an HTTPS reverse proxy, and point `createHttpAdapter({ endpoint })` at that URL.
 
 ## Wispr Flow Digital Brain integration (6-item pattern)
 

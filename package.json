@@ -12,7 +12,9 @@
     "./live-voice": "./src/live-voice-adapter.js",
     "./wispr-flow": "./src/wispr-flow.js",
     "./council": "./src/council-hook.js",
-    "./backends": "./server/backends.js"
+    "./backends": "./server/backends.js",
+    "./front-door": "./src/front-door.js",
+    "./inbound": "./src/inbound.js"
   },
   "scripts": {
     "demo": "node server/index.js",

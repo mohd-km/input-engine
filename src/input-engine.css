@@ -239,3 +239,8 @@
   background: var(--ie-accent);
   color: var(--ie-accent-ink);
 }
+
+/* Side-chat split used with resolveViewerContext + applyViewerLayout: document on the left, chat on the right. */
+.ie-split-host[data-layout="split"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 16px; align-items: start; }
+.ie-split-host[data-layout="full"] > .ie-viewer-slot { display: none; }
+@media (max-width: 820px) { .ie-split-host[data-layout="split"] { grid-template-columns: 1fr; } }

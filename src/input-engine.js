@@ -21,6 +21,10 @@ export {
   matchWisprQuery, formatWisprSpokenAnswer, runFastWisprLookup, createWisprSlashCommands,
 } from './wispr-flow.js';
 export { DEFAULT_COUNCIL_CITIZENS, normalizeCitizenId, createCouncilHook } from './council-hook.js';
+export {
+  applyViewerLayout, createFastAnswerRegistry, decomposeRequest, resolveViewerContext, tryFastAnswer, withAutoParallel, withFastAnswer,
+} from './front-door.js';
+export { inboundChannels, normalizeInbound, registerInboundAdapter } from './inbound.js';
 
 const STYLE_ID = 'input-engine-style';
 
